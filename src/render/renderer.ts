@@ -1,7 +1,7 @@
 /**
- * WebGL2 renderer for Partial Sea View (M1: full grey blockout scene).
- * Loads ./assets/blockout.glb, mounts ANCHOR_* empties, draws breakable wall
- * and Rapier debris pool. Reads sim state only; never mutates it.
+ * WebGL2 renderer for Partial Sea View (M2: grey blockout + feel, cracks,
+ * dust/chips, 3 tool silhouettes, weak spot ring, evening transition + tea).
+ * Reads sim state only; never mutates it.
  */
 
 import * as THREE from 'three';
@@ -12,9 +12,12 @@ import {
   GULET_DRIFT,
   PIXEL_RATIO_CAP,
 } from '../sim/balance';
+import type { ToolId } from '../sim/economy';
 import type { SimEvent, SimRenderSnapshot } from '../sim/sim';
 import { findHittableCell, type WallEvent, type WallState } from '../sim/wall';
+import { createCrackDecals } from './cracks';
 import { createDebrisPool, type DebrisController } from './debris';
+import { createParticleSystem } from './particles';
 import { createWallMesh, type WallMeshController } from './wallMesh';
 
 export interface RenderStats {
@@ -37,10 +40,14 @@ export interface AimTarget {
 export interface GameRenderer {
   resize(width: number, height: number): void;
   raycastWall(ndcX: number, ndcY: number, wall: WallState): AimTarget | null;
-  setAimMarker(target: AimTarget | null): void;
+  setAimMarker(target: AimTarget | null, isWeakSpot?: boolean): void;
+  setWeakSpot(wall: WallState): void;
+  setActiveTool(toolId: ToolId): void;
+  setReduceShake(enabled: boolean): void;
+  setEveningMode(enabled: boolean): void;
   applySimEvents(wall: WallState, events: SimEvent[]): void;
   syncWall(wall: WallState): void;
-  resetDebris(): void;
+  resetVisuals(wall: WallState): void;
   stepPhysics(dt: number): void;
   updateParallax(ndcX: number, ndcY: number, dt: number): void;
   render(
@@ -77,6 +84,135 @@ function getWorldPosition(obj: THREE.Object3D): THREE.Vector3 {
   return out;
 }
 
+function createSledgehammerMesh(): THREE.Group {
+  const group = new THREE.Group();
+  const handleMat = new THREE.MeshStandardMaterial({
+    color: 0x6f6f6f,
+    roughness: 0.85,
+  });
+  const headMat = new THREE.MeshStandardMaterial({
+    color: 0x52565a,
+    roughness: 0.5,
+    metalness: 0.35,
+  });
+  const shaft = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.026, 0.028, 1.05, 8),
+    handleMat
+  );
+  shaft.position.set(0, 0.25, 0);
+  shaft.castShadow = true;
+  group.add(shaft);
+
+  const head = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.075, 0.075, 0.34, 8),
+    headMat
+  );
+  head.rotation.z = Math.PI * 0.5;
+  head.position.set(0, 0.72, 0);
+  head.castShadow = true;
+  group.add(head);
+
+  const hand = new THREE.Mesh(
+    new THREE.IcosahedronGeometry(0.072, 1),
+    handleMat
+  );
+  hand.scale.set(1.1, 0.9, 1.25);
+  hand.position.set(0.02, -0.04, 0.02);
+  group.add(hand);
+
+  return group;
+}
+
+function createJackhammerMesh(): THREE.Group {
+  const group = new THREE.Group();
+  const bodyMat = new THREE.MeshStandardMaterial({
+    color: 0x5a5f64,
+    roughness: 0.45,
+    metalness: 0.4,
+  });
+  const gripMat = new THREE.MeshStandardMaterial({
+    color: 0x3b3e42,
+    roughness: 0.8,
+  });
+
+  const body = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.075, 0.062, 0.58, 10),
+    bodyMat
+  );
+  body.position.set(0, 0.34, 0);
+  body.castShadow = true;
+  group.add(body);
+
+  const collar = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.05, 0.05, 0.14, 8),
+    gripMat
+  );
+  collar.position.set(0, 0.0, 0);
+  group.add(collar);
+
+  const chisel = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.02, 0.008, 0.36, 8),
+    bodyMat
+  );
+  chisel.rotation.x = Math.PI * 0.5;
+  chisel.position.set(0, 0.56, -0.2);
+  chisel.castShadow = true;
+  group.add(chisel);
+
+  const handles = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.018, 0.018, 0.38, 8),
+    gripMat
+  );
+  handles.rotation.z = Math.PI * 0.5;
+  handles.position.set(0, 0.62, 0.04);
+  group.add(handles);
+
+  return group;
+}
+
+function createTeaGlassMesh(): THREE.Group {
+  const group = new THREE.Group();
+  const saucerMat = new THREE.MeshStandardMaterial({
+    color: 0xd8dce0,
+    roughness: 0.35,
+  });
+  const glassMat = new THREE.MeshStandardMaterial({
+    color: 0x8f4024,
+    roughness: 0.2,
+    metalness: 0.1,
+    transparent: true,
+    opacity: 0.88,
+  });
+  const rimMat = new THREE.MeshStandardMaterial({
+    color: 0xf1f5f9,
+    roughness: 0.15,
+    transparent: true,
+    opacity: 0.65,
+  });
+
+  const saucer = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.11, 0.075, 0.02, 16),
+    saucerMat
+  );
+  group.add(saucer);
+
+  const teaLower = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.036, 0.045, 0.075, 14),
+    glassMat
+  );
+  teaLower.position.y = 0.048;
+  group.add(teaLower);
+
+  const glassUpper = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.048, 0.036, 0.055, 14),
+    rimMat
+  );
+  glassUpper.position.y = 0.112;
+  group.add(glassUpper);
+
+  return group;
+}
+
 export async function createSceneRenderer(
   options: RendererOptions
 ): Promise<GameRenderer> {
@@ -98,10 +234,17 @@ export async function createSceneRenderer(
     : PIXEL_RATIO_CAP.desktop;
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, pixelRatioCap));
 
+  const daySky = new THREE.Color('#cfd5db');
+  const eveningSky = new THREE.Color('#c79f84');
+  const daySunColor = new THREE.Color('#ffffff');
+  const eveningSunColor = new THREE.Color('#ffb574');
+  const dayHemiSky = new THREE.Color('#f2f4f7');
+  const eveningHemiSky = new THREE.Color('#e3b896');
+
   const scene = new THREE.Scene();
-  // Neutral grey sky + light aerial perspective for M1 grey approval.
-  scene.background = new THREE.Color('#cfd5db');
-  scene.fog = new THREE.FogExp2(0xcfd5db, 0.00055);
+  scene.background = daySky.clone();
+  const fog = new THREE.FogExp2(daySky.getHex(), 0.00055);
+  scene.fog = fog;
 
   const gltfLoader = new GLTFLoader();
   const gltf = await gltfLoader.loadAsync('./assets/blockout.glb');
@@ -109,7 +252,6 @@ export async function createSceneRenderer(
   scene.add(root);
   root.updateMatrixWorld(true);
 
-  // Extract single-source-of-truth anchors from blockout.glb.
   const anchorCam = requireObject(root, 'ANCHOR_camera');
   const anchorTarget = requireObject(root, 'ANCHOR_camera_target');
   const anchorWallOrigin = requireObject(root, 'ANCHOR_wall_origin');
@@ -127,7 +269,6 @@ export async function createSceneRenderer(
   const guletStart = getWorldPosition(anchorGulet01);
   const guletEnd = getWorldPosition(anchorGulet02);
 
-  // Slight grey value differentiation strictly in greyscale so silhouettes read clearly.
   const GREY_SHADE_BY_NAME: Record<string, string> = {
     HOTEL_facade: '#bdbdbd',
     HOTEL_balconies: '#a4a4a4',
@@ -176,7 +317,6 @@ export async function createSceneRenderer(
     node.receiveShadow = node.name !== 'BOATS_distant';
   });
 
-  // Camera configured from ANCHOR_camera -> ANCHOR_camera_target.
   const camera = new THREE.PerspectiveCamera(
     CAMERA_PARALLAX.baseFov,
     1,
@@ -187,28 +327,42 @@ export async function createSceneRenderer(
   camera.lookAt(baseCamTarget);
   scene.add(camera);
 
-  // Mount hammer to camera rig using ANCHOR_hammer converted into camera-local space.
+  // Camera-local tool mount containing all 3 tool silhouettes.
   camera.updateMatrixWorld(true);
   const hammerModel = requireObject(root, 'HAMMER_model');
   const hammerRig = new THREE.Group();
   hammerRig.name = 'RIG_hammer';
   const hammerWorldPos = getWorldPosition(anchorHammer);
   hammerRig.position.copy(camera.worldToLocal(hammerWorldPos));
-  // Frame the Y-up hammer handle upward-left from the bottom-right corner.
   hammerRig.rotation.set(0.18, -0.45, 0.56);
   const hammerRestPos = hammerRig.position.clone();
   const hammerRestQuat = hammerRig.quaternion.clone();
+
   hammerModel.removeFromParent();
   hammerModel.position.set(0, 0, 0);
   hammerModel.rotation.set(0, 0, 0);
   hammerModel.scale.set(1, 1, 1);
+
+  const sledgeModel = createSledgehammerMesh();
+  sledgeModel.visible = false;
+  const jackModel = createJackhammerMesh();
+  jackModel.visible = false;
+
   hammerRig.add(hammerModel);
+  hammerRig.add(sledgeModel);
+  hammerRig.add(jackModel);
   camera.add(hammerRig);
+
+  // Evening Turkish tea glass perched on the balcony foreground corner (hidden until 100%).
+  const teaGlass = createTeaGlassMesh();
+  teaGlass.position.set(0.68, -0.46, -1.35);
+  teaGlass.rotation.set(0.08, -0.25, 0);
+  teaGlass.visible = false;
+  camera.add(teaGlass);
 
   const guletObj = requireObject(root, 'GULET_hull');
 
-  // Lighting aligned with reference/shaders/godot_lighting_settings.gd
-  const sun = new THREE.DirectionalLight(0xffffff, 2.0);
+  const sun = new THREE.DirectionalLight(daySunColor.getHex(), 2.0);
   sun.position.set(-28, 22, 22);
   sun.castShadow = true;
   const shadowSize = isMobile ? 512 : 1024;
@@ -222,10 +376,9 @@ export async function createSceneRenderer(
   sun.shadow.bias = -0.0008;
   scene.add(sun);
 
-  const hemi = new THREE.HemisphereLight(0xf2f4f7, 0x62676d, 0.85);
+  const hemi = new THREE.HemisphereLight(dayHemiSky.getHex(), 0x62676d, 0.85);
   scene.add(hemi);
 
-  // Breakable wall InstancedMesh controller.
   const wallBounds = {
     origin: new THREE.Vector3(
       Math.min(wallOrigin.x, wallExtent.x),
@@ -241,7 +394,12 @@ export async function createSceneRenderer(
   const wallMesh: WallMeshController = createWallMesh(wallBounds, initialWall);
   scene.add(wallMesh.group);
 
-  // Rapier falling debris pool.
+  const cracks = createCrackDecals(isMobile);
+  scene.add(cracks.mesh);
+
+  const particles = createParticleSystem(isMobile);
+  scene.add(particles.group);
+
   const debris: DebrisController = await createDebrisPool(
     isMobile,
     debrisFloorPos,
@@ -249,7 +407,7 @@ export async function createSceneRenderer(
   );
   scene.add(debris.group);
 
-  // Minimal subtle aim marker ring on the wall plane.
+  // Subtle aim ring on hovered masonry cell.
   const aimGeo = new THREE.RingGeometry(0.14, 0.2, 20);
   const aimMat = new THREE.MeshBasicMaterial({
     color: 0xffffff,
@@ -262,17 +420,85 @@ export async function createSceneRenderer(
   aimMarker.visible = false;
   scene.add(aimMarker);
 
+  // Weak-spot indicator ring (pulsing amber-white target).
+  const weakGeo = new THREE.RingGeometry(0.11, 0.175, 16);
+  const weakMat = new THREE.MeshBasicMaterial({
+    color: 0xffd27d,
+    transparent: true,
+    opacity: 0.88,
+    depthTest: true,
+    side: THREE.DoubleSide,
+  });
+  const weakMarker = new THREE.Mesh(weakGeo, weakMat);
+  weakMarker.visible = false;
+  scene.add(weakMarker);
+
   const raycaster = new THREE.Raycaster();
   const ndcVec = new THREE.Vector2();
   const currentParallax = new THREE.Vector2(0, 0);
   const targetParallax = new THREE.Vector2(0, 0);
+
   let width = 1;
   let height = 1;
+  let reduceShake = false;
+  let eveningMode = false;
+  let eveningBlend = 0;
+  let shakeMag = 0;
+  let shakeVelX = 0;
+  let shakeVelY = 0;
 
   const onContextLost = (event: Event): void => {
     event.preventDefault();
   };
   canvas.addEventListener('webglcontextlost', onContextLost, false);
+
+  function setActiveTool(toolId: ToolId): void {
+    hammerModel.visible = toolId === 'hammer' && !eveningMode;
+    sledgeModel.visible = toolId === 'sledgehammer' && !eveningMode;
+    jackModel.visible = toolId === 'jackhammer' && !eveningMode;
+  }
+
+  function setReduceShake(enabled: boolean): void {
+    reduceShake = enabled;
+    if (enabled) {
+      shakeMag = 0;
+      shakeVelX = 0;
+      shakeVelY = 0;
+    }
+  }
+
+  function setEveningMode(enabled: boolean): void {
+    eveningMode = enabled;
+    teaGlass.visible = enabled;
+    if (enabled) {
+      hammerRig.visible = false;
+      aimMarker.visible = false;
+      weakMarker.visible = false;
+    } else {
+      hammerRig.visible = true;
+      eveningBlend = 0;
+      (scene.background as THREE.Color).copy(daySky);
+      fog.color.copy(daySky);
+      sun.color.copy(daySunColor);
+      sun.position.set(-28, 22, 22);
+      hemi.color.copy(dayHemiSky);
+    }
+  }
+
+  function setWeakSpot(wall: WallState): void {
+    if (eveningMode || wall.weakSpotIndex === null) {
+      weakMarker.visible = false;
+      return;
+    }
+    const cell = wall.cells[wall.weakSpotIndex];
+    if (!cell || cell.stage === 'gone') {
+      weakMarker.visible = false;
+      return;
+    }
+    const center = wallMesh.getCellWorldCenter(cell.col, cell.row);
+    weakMarker.position.set(center.x, center.y, wallBounds.extent.z + 0.32);
+    weakMarker.visible = true;
+  }
 
   function resize(nextWidth: number, nextHeight: number): void {
     width = Math.max(1, Math.floor(nextWidth));
@@ -283,7 +509,6 @@ export async function createSceneRenderer(
     const aspect = width / height;
     camera.aspect = aspect;
 
-    // Dynamically widen FOV on portrait viewports so the full 12.8 m wall fits.
     if (aspect < CAMERA_PARALLAX.minLandscapeAspect) {
       const t = Math.min(
         1,
@@ -306,6 +531,9 @@ export async function createSceneRenderer(
     ndcY: number,
     wall: WallState
   ): AimTarget | null {
+    if (eveningMode) {
+      return null;
+    }
     ndcVec.set(ndcX, ndcY);
     raycaster.setFromCamera(ndcVec, camera);
     const hit = wallMesh.raycastWall(raycaster);
@@ -313,7 +541,6 @@ export async function createSceneRenderer(
       return null;
     }
 
-    // Block hits occluded by foreground balcony props (plant, shutter, parapet).
     const wallDist = camera.position.distanceTo(hit.worldPoint);
     if (foregroundOccluders.length > 0) {
       const occluderHits = raycaster.intersectObjects(foregroundOccluders, false);
@@ -322,7 +549,6 @@ export async function createSceneRenderer(
       }
     }
 
-    // Hide reticle and ignore empty sea openings beyond forgiveness radius.
     const hittable = findHittableCell(wall, hit.col, hit.row);
     if (!hittable) {
       return null;
@@ -335,45 +561,87 @@ export async function createSceneRenderer(
     };
   }
 
-  function setAimMarker(target: AimTarget | null): void {
-    if (!target) {
+  function setAimMarker(target: AimTarget | null, isWeakSpot = false): void {
+    if (!target || eveningMode) {
       aimMarker.visible = false;
       return;
     }
     const center = wallMesh.getCellWorldCenter(target.col, target.row);
     aimMarker.position.set(center.x, center.y, wallBounds.extent.z + 0.31);
+    aimMat.color.setHex(isWeakSpot ? 0xffd27d : 0xffffff);
     aimMarker.visible = true;
+  }
+
+  function triggerCameraKick(intensity: number): void {
+    if (reduceShake) {
+      return;
+    }
+    shakeMag = Math.min(0.28, shakeMag + intensity);
+    shakeVelX = (Math.random() * 2 - 1) * intensity * 1.1;
+    shakeVelY = -intensity * (0.7 + Math.random() * 0.5);
   }
 
   function applySimEvents(wall: WallState, events: SimEvent[]): void {
     if (events.length === 0) {
       return;
     }
+
     const wallEvents: WallEvent[] = [];
     for (const ev of events) {
-      if (
-        ev.type === 'cell_damaged' ||
-        ev.type === 'cell_broken' ||
-        ev.type === 'chunk_collapsed'
-      ) {
+      if (ev.type === 'impact') {
+        const hitPos = wallMesh.getCellWorldCenter(ev.col, ev.row);
+        particles.spawnImpact(
+          hitPos,
+          ev.toolId === 'sledgehammer' ? 1.5 : ev.isWeakSpot ? 1.3 : 1.0
+        );
+        triggerCameraKick(ev.cameraKick);
+      } else if (ev.type === 'chunk_collapsed') {
+        triggerCameraKick(Math.min(0.16, 0.04 + ev.count * 0.008));
+        if (ev.cells.length > 0) {
+          const midCell = wall.cells[ev.cells[Math.floor(ev.cells.length / 2)]!];
+          if (midCell) {
+            particles.spawnCollapse(
+              wallMesh.getCellWorldCenter(midCell.col, midCell.row),
+              Math.min(1.6, 0.8 + ev.count * 0.04)
+            );
+          }
+        }
         wallEvents.push(ev);
+      } else if (ev.type === 'surprise_triggered') {
+        const pos = wallMesh.getCellWorldCenter(ev.col, ev.row);
+        particles.spawnCollapse(pos, 1.5);
+        triggerCameraKick(0.14);
+        wallEvents.push(ev);
+      } else if (ev.type === 'cell_damaged' || ev.type === 'cell_broken') {
+        wallEvents.push(ev);
+      } else if (ev.type === 'weak_spot_hit') {
+        wallEvents.push(ev);
+      } else if (ev.type === 'tool_equipped') {
+        setActiveTool(ev.toolId);
       }
     }
-    if (wallEvents.length === 0) {
-      return;
-    }
-    wallMesh.applyEvents(wall, wallEvents);
 
-    for (const ev of wallEvents) {
-      if (ev.type === 'cell_broken') {
-        const cellPos = wallMesh.getCellWorldCenter(ev.col, ev.row);
-        const impactPos = wallMesh.getCellWorldCenter(ev.impactCol, ev.impactRow);
-        const count =
-          ev.cause === 'hit'
-            ? DEBRIS_POOL.chunksPerDirectHit
-            : DEBRIS_POOL.chunksPerCollapse;
-        for (let i = 0; i < count; i += 1) {
-          debris.spawnChunk(cellPos, impactPos, ev.material, ev.cause);
+    if (wallEvents.length > 0) {
+      wallMesh.applyEvents(wall, wallEvents);
+      cracks.sync(
+        wall,
+        wallMesh.getCellWorldCenter,
+        wallMesh.cellWidth,
+        wallMesh.cellHeight
+      );
+      setWeakSpot(wall);
+
+      for (const ev of wallEvents) {
+        if (ev.type === 'cell_broken') {
+          const cellPos = wallMesh.getCellWorldCenter(ev.col, ev.row);
+          const impactPos = wallMesh.getCellWorldCenter(ev.impactCol, ev.impactRow);
+          const count =
+            ev.cause === 'hit'
+              ? DEBRIS_POOL.chunksPerDirectHit
+              : DEBRIS_POOL.chunksPerCollapse;
+          for (let i = 0; i < count; i += 1) {
+            debris.spawnChunk(cellPos, impactPos, ev.material, ev.cause);
+          }
         }
       }
     }
@@ -381,14 +649,54 @@ export async function createSceneRenderer(
 
   function syncWall(wall: WallState): void {
     wallMesh.syncAll(wall);
+    cracks.sync(
+      wall,
+      wallMesh.getCellWorldCenter,
+      wallMesh.cellWidth,
+      wallMesh.cellHeight
+    );
+    setWeakSpot(wall);
   }
 
-  function resetDebris(): void {
+  function resetVisuals(wall: WallState): void {
     debris.clear();
+    particles.clear();
+    cracks.clear();
+    setEveningMode(false);
+    setActiveTool('hammer');
+    syncWall(wall);
+    shakeMag = 0;
+    shakeVelX = 0;
+    shakeVelY = 0;
   }
 
   function stepPhysics(dt: number): void {
     debris.stepPhysics(dt);
+    particles.step(dt);
+    if (shakeMag > 0.0005) {
+      const decay = Math.exp(-18 * dt);
+      shakeMag *= decay;
+      shakeVelX *= decay;
+      shakeVelY *= decay;
+    } else {
+      shakeMag = 0;
+      shakeVelX = 0;
+      shakeVelY = 0;
+    }
+
+    if (eveningMode && eveningBlend < 1) {
+      eveningBlend = Math.min(1, eveningBlend + dt / 2.4);
+      const bg = scene.background as THREE.Color;
+      bg.lerpColors(daySky, eveningSky, eveningBlend);
+      fog.color.copy(bg);
+      sun.color.lerpColors(daySunColor, eveningSunColor, eveningBlend);
+      sun.position.set(
+        lerp(-28, -36, eveningBlend),
+        lerp(22, 9.5, eveningBlend),
+        lerp(22, 16, eveningBlend)
+      );
+      hemi.color.lerpColors(dayHemiSky, eveningHemiSky, eveningBlend);
+    }
   }
 
   function updateParallax(ndcX: number, ndcY: number, dt: number): void {
@@ -399,12 +707,19 @@ export async function createSceneRenderer(
     const blend = 1 - Math.exp(-CAMERA_PARALLAX.smoothing * dt);
     currentParallax.lerp(targetParallax, blend);
 
+    const sx = reduceShake ? 0 : shakeVelX + (Math.random() * 2 - 1) * shakeMag * 0.35;
+    const sy = reduceShake ? 0 : shakeVelY + (Math.random() * 2 - 1) * shakeMag * 0.35;
+
     camera.position.set(
-      baseCamPos.x + currentParallax.x * CAMERA_PARALLAX.maxOffsetX,
-      baseCamPos.y + currentParallax.y * CAMERA_PARALLAX.maxOffsetY,
+      baseCamPos.x + currentParallax.x * CAMERA_PARALLAX.maxOffsetX + sx,
+      baseCamPos.y + currentParallax.y * CAMERA_PARALLAX.maxOffsetY + sy,
       baseCamPos.z
     );
-    camera.lookAt(baseCamTarget);
+    camera.lookAt(
+      baseCamTarget.x + sx * 0.6,
+      baseCamTarget.y + sy * 0.6,
+      baseCamTarget.z
+    );
   }
 
   const swingEuler = new THREE.Euler();
@@ -419,23 +734,42 @@ export async function createSceneRenderer(
     const t = Math.max(0, Math.min(1, alpha));
     const elapsed = lerp(prev.elapsedSeconds, curr.elapsedSeconds, t);
 
-    // Animate hammer toward swingTargetCol/Row: windup -> impact -> recover -> idle.
+    // Subtle pulsing weak-spot indicator.
+    if (weakMarker.visible) {
+      const pulse = 0.88 + Math.sin(elapsed * 5.2) * 0.16;
+      weakMarker.scale.set(pulse, pulse, 1);
+      weakMat.opacity = 0.6 + Math.sin(elapsed * 5.2) * 0.28;
+    }
+
+    // Tool animation: windup -> impact freeze jitter -> recover -> idle.
     const tx = ((curr.swingTargetCol + 0.5) / initialWall.cols) * 2 - 1;
     const ty = ((curr.swingTargetRow + 0.5) / initialWall.rows) * 2 - 1;
+    const isHeavy = curr.swingTool === 'sledgehammer';
+    const isJack = curr.swingTool === 'jackhammer';
 
-    if (curr.swingPhase === 'windup') {
+    if (curr.impactFreezeTicks > 0 && !eveningMode) {
+      const jitter = isJack ? 0.035 : 0.018;
+      swingEuler.set(-0.82, tx * 0.34, 0.08);
+      swingQuat.setFromEuler(swingEuler);
+      hammerRig.quaternion.copy(hammerRestQuat).multiply(swingQuat);
+      hammerRig.position.set(
+        hammerRestPos.x + tx * 0.44 + (Math.random() * 2 - 1) * jitter,
+        hammerRestPos.y + ty * 0.28 + (Math.random() * 2 - 1) * jitter,
+        hammerRestPos.z - (isHeavy ? 0.5 : 0.44)
+      );
+    } else if (curr.swingPhase === 'windup') {
       const u =
         prev.swingPhase === 'windup'
           ? lerp(prev.swingTimer, curr.swingTimer, t)
           : curr.swingTimer;
       const ease = u * u;
-      swingEuler.set(0.46 * ease, -tx * 0.24 * ease, -0.08 * ease);
+      swingEuler.set((isHeavy ? 0.62 : 0.46) * ease, -tx * 0.24 * ease, -0.08 * ease);
       swingQuat.setFromEuler(swingEuler);
       hammerRig.quaternion.copy(hammerRestQuat).multiply(swingQuat);
       hammerRig.position.set(
         hammerRestPos.x + tx * 0.14 * ease,
         hammerRestPos.y + (0.06 + ty * 0.08) * ease,
-        hammerRestPos.z + 0.16 * ease
+        hammerRestPos.z + (isHeavy ? 0.22 : 0.16) * ease
       );
     } else if (curr.swingPhase === 'recover') {
       const u =
@@ -444,16 +778,15 @@ export async function createSceneRenderer(
           : curr.swingTimer;
       const easeOut = 1 - (1 - u) * (1 - u);
       const inv = 1 - easeOut;
-      swingEuler.set(-0.82 * inv, tx * 0.34 * inv, 0.08 * inv);
+      swingEuler.set((isHeavy ? -0.96 : -0.82) * inv, tx * 0.34 * inv, 0.08 * inv);
       swingQuat.setFromEuler(swingEuler);
       hammerRig.quaternion.copy(hammerRestQuat).multiply(swingQuat);
       hammerRig.position.set(
         hammerRestPos.x + tx * 0.44 * inv,
         hammerRestPos.y + ty * 0.28 * inv,
-        hammerRestPos.z - 0.44 * inv
+        hammerRestPos.z - (isHeavy ? 0.52 : 0.44) * inv
       );
     } else {
-      // Subtle breathing idle sway.
       hammerRig.position.set(
         hammerRestPos.x,
         hammerRestPos.y + Math.sin(elapsed * 2.1) * 0.012,
@@ -462,7 +795,7 @@ export async function createSceneRenderer(
       hammerRig.quaternion.copy(hammerRestQuat);
     }
 
-    // One-way bow-first gulet sail across the horizon (wraps behind hotel wings).
+    // One-way bow-first gulet sail.
     const wrapped = curr.guletPhase < prev.guletPhase;
     const guletPhase = wrapped
       ? curr.guletPhase
@@ -472,6 +805,7 @@ export async function createSceneRenderer(
     guletObj.position.copy(guletPos);
 
     debris.renderInterpolated(t);
+    particles.render();
 
     renderer.render(scene, camera);
 
@@ -505,9 +839,13 @@ export async function createSceneRenderer(
   function dispose(): void {
     canvas.removeEventListener('webglcontextlost', onContextLost);
     wallMesh.dispose();
+    cracks.dispose();
+    particles.dispose();
     debris.dispose();
     aimGeo.dispose();
     aimMat.dispose();
+    weakGeo.dispose();
+    weakMat.dispose();
     root.traverse((node) => {
       if (node instanceof THREE.Mesh) {
         node.geometry.dispose();
@@ -521,13 +859,19 @@ export async function createSceneRenderer(
     renderer.dispose();
   }
 
+  setWeakSpot(initialWall);
+
   return {
     resize,
     raycastWall,
     setAimMarker,
+    setWeakSpot,
+    setActiveTool,
+    setReduceShake,
+    setEveningMode,
     applySimEvents,
     syncWall,
-    resetDebris,
+    resetVisuals,
     stepPhysics,
     updateParallax,
     render,

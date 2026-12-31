@@ -1,6 +1,6 @@
 /**
  * Central tuning constants for Partial Sea View.
- * All simulation, support physics, debris pool, camera, and budget numbers live here.
+ * All simulation, support physics, economy, tools, feel, and budget numbers live here.
  */
 
 export const FIXED_DT = 1 / 60;
@@ -38,10 +38,17 @@ export const WALL_GRID = {
 } as const;
 
 export const CELL_HP = {
-  plaster_brick: 2,
-  bare_brick: 1,
-  concrete_slab: 3,
-  column: 4,
+  bare_brick: 3,
+  plaster_brick: 5,
+  concrete_slab: 13,
+  column: 18,
+} as const;
+
+export const CELL_SCRAP = {
+  bare_brick: 2,
+  plaster_brick: 3,
+  concrete_slab: 8,
+  column: 10,
 } as const;
 
 export const SUPPORT = {
@@ -56,15 +63,89 @@ export const VIEW_WEIGHT = {
   outer: 0.6,
 } as const;
 
-export const HAMMER = {
-  damage: 1,
-  cooldownSeconds: 0.22,
-  windupSeconds: 0.07,
-  followThroughSeconds: 0.16,
-  splashRadiusCells: 1.55,
-  splashDamage: 0.65,
-  aimForgiveRadiusCells: 0.85,
+export const TOOLS = {
+  hammer: {
+    id: 'hammer' as const,
+    cost: 0,
+    damage: 3.1,
+    splashRadius: 1.25,
+    splashDamage: 1.0,
+    cooldownSeconds: 0.34,
+    windupSeconds: 0.07,
+    followThroughSeconds: 0.14,
+    freezeFrames: 2,
+    cameraKick: 0.045,
+    holdToUse: true,
+    aimForgiveRadiusCells: 0.85,
+  },
+  sledgehammer: {
+    id: 'sledgehammer' as const,
+    cost: 680,
+    damage: 4.9,
+    splashRadius: 1.65,
+    splashDamage: 1.6,
+    cooldownSeconds: 0.62,
+    windupSeconds: 0.14,
+    followThroughSeconds: 0.22,
+    freezeFrames: 5,
+    cameraKick: 0.14,
+    holdToUse: true,
+    aimForgiveRadiusCells: 0.85,
+  },
+  jackhammer: {
+    id: 'jackhammer' as const,
+    cost: 1450,
+    damage: 2.2,
+    splashRadius: 1.35,
+    splashDamage: 0.72,
+    cooldownSeconds: 0.19,
+    windupSeconds: 0.03,
+    followThroughSeconds: 0.08,
+    freezeFrames: 1,
+    cameraKick: 0.055,
+    holdToUse: true,
+    aimForgiveRadiusCells: 0.85,
+  },
 } as const;
+
+export const PASSIVES = {
+  heavy_head: {
+    id: 'heavy_head' as const,
+    cost: 160,
+    damageMultiplier: 1.35,
+  },
+  salvage_bonus: {
+    id: 'salvage_bonus' as const,
+    cost: 380,
+    scrapMultiplier: 1.5,
+    collapseBonusRate: 1.0,
+    weakSpotDamageMult: 1.75,
+  },
+} as const;
+
+export const WEAK_SPOT = {
+  baseDamageMult: 1.45,
+  bonusScrap: 10,
+} as const;
+
+export const COLLAPSE_BONUS = {
+  minChunkSize: 4,
+  baseScrapRate: 0.5,
+} as const;
+
+export const SURPRISES = {
+  styrofoamCount: 2,
+  styrofoamBlastRadius: 2.4,
+  copperPipeCount: 1,
+  copperPipeScrap: 85,
+} as const;
+
+export const FOR_SALE_TIERS = [
+  { id: 'no_sea_view', minPct: 0, maxPct: 15, minPrice: 120_000, maxPrice: 165_000 },
+  { id: 'partial_sea_view', minPct: 15, maxPct: 50, minPrice: 165_000, maxPrice: 260_000 },
+  { id: 'sea_view', minPct: 50, maxPct: 90, minPrice: 260_000, maxPrice: 410_000 },
+  { id: 'full_sea_view', minPct: 90, maxPct: 100, minPrice: 410_000, maxPrice: 520_000 },
+] as const;
 
 export const DEBRIS_POOL = {
   desktop: 150,
@@ -77,6 +158,20 @@ export const DEBRIS_POOL = {
   sleepLinearThreshold: 0.08,
   floorThickness: 0.24,
   floorHalfDepth: 3.22,
+} as const;
+
+export const PARTICLES = {
+  dustPoolDesktop: 90,
+  dustPoolMobile: 40,
+  chipPoolDesktop: 70,
+  chipPoolMobile: 30,
+  dustLifeSeconds: 0.85,
+  chipLifeSeconds: 0.55,
+} as const;
+
+export const CRACK_DECALS = {
+  poolDesktop: 180,
+  poolMobile: 90,
 } as const;
 
 export const CAMERA_PARALLAX = {

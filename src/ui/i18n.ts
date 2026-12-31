@@ -1,37 +1,198 @@
 /**
- * Minimal i18n dictionary (en, tr) for M1.
+ * Complete M2 localization dictionary (en, tr).
  */
+
+import type { ListingTierId, ToolId, UpgradeId } from '../sim/economy';
 
 export type Locale = 'en' | 'tr';
 
 export interface Translations {
   title: string;
+  openingLine: string;
   seaViewLabel: string;
+  forSaleBadge: string;
+  scrapLabel: string;
   tapHint: string;
-  completeTitle: string;
-  resetButton: string;
   loading: string;
+  shopButton: string;
+  shopTitle: string;
+  shopClose: string;
+  toolsHeading: string;
+  passivesHeading: string;
+  buyLabel: string;
+  equipLabel: string;
+  equippedLabel: string;
+  ownedLabel: string;
+  muteOn: string;
+  muteOff: string;
+  shakeOn: string;
+  shakeOff: string;
+  langToggle: string;
+  weakSpotToast: string;
+  collapseToast: (count: number, bonus: number) => string;
+  styrofoamToast: string;
+  copperPipeToast: (bonus: number) => string;
+  endingChoiceTitle: string;
+  endingChoiceSub: (price: string) => string;
+  sellButton: string;
+  keepButton: string;
+  soldTitle: string;
+  soldBody: (price: string, time: string) => string;
+  keptTitle: string;
+  keptBody: (time: string) => string;
+  fullGamePrompt: string;
+  interestButton: string;
+  interestSaved: string;
+  playAgain: string;
+  tiers: Record<ListingTierId, string>;
+  toolNames: Record<ToolId, string>;
+  toolDesc: Record<ToolId, string>;
+  upgradeNames: Record<UpgradeId, string>;
+  upgradeDesc: Record<UpgradeId, string>;
 }
 
-const DICTIONARY: Record<Locale, Translations> = {
-  en: {
-    title: 'Partial Sea View',
-    seaViewLabel: 'Sea View',
-    tapHint: 'Click or tap the wall to break it',
-    completeTitle: '100% Sea View!',
-    resetButton: 'Reset Wall',
-    loading: 'Loading...',
+const EN: Translations = {
+  title: 'Partial Sea View',
+  openingLine: 'They built a hotel in front of your sea view.',
+  seaViewLabel: 'Sea View',
+  forSaleBadge: 'FOR SALE',
+  scrapLabel: 'Scrap',
+  tapHint: 'Click or hold on the wall',
+  loading: 'Loading...',
+  shopButton: "Rıza's Hardware",
+  shopTitle: "Rıza's Hardware",
+  shopClose: 'Close',
+  toolsHeading: 'Tools',
+  passivesHeading: 'Upgrades',
+  buyLabel: 'Buy',
+  equipLabel: 'Equip',
+  equippedLabel: 'Equipped',
+  ownedLabel: 'Owned',
+  muteOn: 'Sound Off',
+  muteOff: 'Sound On',
+  shakeOn: 'Shake Off',
+  shakeOff: 'Shake On',
+  langToggle: 'TR',
+  weakSpotToast: 'Weak spot!',
+  collapseToast: (count, bonus) =>
+    bonus > 0 ? `Chunk collapse! ${count} fell (+${bonus})` : `Chunk collapse! ${count} fell`,
+  styrofoamToast: 'Contractor used styrofoam!',
+  copperPipeToast: (bonus) => `Loose copper pipe! +${bonus} scrap`,
+  endingChoiceTitle: '100% Full Sea View',
+  endingChoiceSub: (price) => `Estate agent updated the listing: ${price}`,
+  sellButton: 'Sell the house',
+  keepButton: "Don't sell. Drink your tea.",
+  soldTitle: 'Sold!',
+  soldBody: (price, time) =>
+    `You sold the flat for ${price} in ${time}. The new owner is already complaining about the hotel next door.`,
+  keptTitle: 'Tea time.',
+  keptBody: (time) =>
+    `Full sea view reclaimed in ${time}. The gulet passes quietly. Worth every brick.`,
+  fullGamePrompt: 'The whole hotel is still standing. Want the full game?',
+  interestButton: 'Want the full game?',
+  interestSaved: 'Thanks! Interest recorded.',
+  playAgain: 'Play Again',
+  tiers: {
+    no_sea_view: 'No sea view',
+    partial_sea_view: 'Partial sea view',
+    sea_view: 'Sea view',
+    full_sea_view: 'Full sea view',
   },
-  tr: {
-    title: 'Kısmi Deniz Manzarası',
-    seaViewLabel: 'Deniz Manzarası',
-    tapHint: 'Kırmak için duvara tıkla veya dokun',
-    completeTitle: '%100 Deniz Manzarası!',
-    resetButton: 'Duvarı Sıfırla',
-    loading: 'Yükleniyor...',
+  toolNames: {
+    hammer: 'Hammer',
+    sledgehammer: 'Sledgehammer',
+    jackhammer: 'Jackhammer',
+  },
+  toolDesc: {
+    hammer: 'Starter brick breaker.',
+    sledgehammer: 'Heavy swing, wide collapse.',
+    jackhammer: 'Hold to chew through concrete.',
+  },
+  upgradeNames: {
+    sledgehammer: 'Sledgehammer',
+    jackhammer: 'Jackhammer',
+    heavy_head: 'Heavy Head',
+    salvage_bonus: 'Scrap Savvy',
+  },
+  upgradeDesc: {
+    sledgehammer: 'Heavy swing, wide splash.',
+    jackhammer: 'Fast hold-to-break power.',
+    heavy_head: '+35% damage on all tools.',
+    salvage_bonus: '+50% scrap & bigger weak spots.',
+  },
+};
+
+const TR: Translations = {
+  title: 'Kısmi Deniz Manzarası',
+  openingLine: 'Deniz manzaranın önüne otel dikmişler.',
+  seaViewLabel: 'Deniz Manzarası',
+  forSaleBadge: 'SATILIK',
+  scrapLabel: 'Hurda',
+  tapHint: 'Duvara tıkla veya basılı tut',
+  loading: 'Yükleniyor...',
+  shopButton: 'Rıza Hırdavat',
+  shopTitle: 'Rıza Hırdavat',
+  shopClose: 'Kapat',
+  toolsHeading: 'Aletler',
+  passivesHeading: 'Geliştirmeler',
+  buyLabel: 'Al',
+  equipLabel: 'Kuşan',
+  equippedLabel: 'Elde',
+  ownedLabel: 'Alındı',
+  muteOn: 'Ses Kapalı',
+  muteOff: 'Ses Açık',
+  shakeOn: 'Sarsıntı Kapalı',
+  shakeOff: 'Sarsıntı Açık',
+  langToggle: 'EN',
+  weakSpotToast: 'Zayıf nokta!',
+  collapseToast: (count, bonus) =>
+    bonus > 0 ? `Blok çöktü! ${count} taş (+${bonus})` : `Blok çöktü! ${count} taş`,
+  styrofoamToast: 'Müteahhit strafor doldurmuş!',
+  copperPipeToast: (bonus) => `Bakır boru çıktı! +${bonus} hurda`,
+  endingChoiceTitle: '%100 Tam Deniz Manzarası',
+  endingChoiceSub: (price) => `Emlakçı ilanı güncelledi: ${price}`,
+  sellButton: 'Evi sat',
+  keepButton: 'Satma. Çayını iç.',
+  soldTitle: 'Satıldı!',
+  soldBody: (price, time) =>
+    `Evi ${time} sürede ${price} fiyata sattın. Yeni sahip şimdiden yandaki otelden şikâyetçi.`,
+  keptTitle: 'Çay vakti.',
+  keptBody: (time) =>
+    `Tam deniz manzarası ${time} sürede geri alındı. Gulet usulca geçiyor. Her tuğlaya değdi.`,
+  fullGamePrompt: 'Koca otel hâlâ ayakta. Tam oyunu ister misin?',
+  interestButton: 'Tam oyunu ister misin?',
+  interestSaved: 'Teşekkürler! İlgin kaydedildi.',
+  playAgain: 'Tekrar Oyna',
+  tiers: {
+    no_sea_view: 'Deniz manzarası yok',
+    partial_sea_view: 'Kısmi deniz manzarası',
+    sea_view: 'Deniz manzarası',
+    full_sea_view: 'Tam deniz manzarası',
+  },
+  toolNames: {
+    hammer: 'Çekiç',
+    sledgehammer: 'Balyoz',
+    jackhammer: 'Hilti',
+  },
+  toolDesc: {
+    hammer: 'Başlangıç tuğla kırıcısı.',
+    sledgehammer: 'Ağır darbe, geniş çökme.',
+    jackhammer: 'Basılı tut, betonu dağıt.',
+  },
+  upgradeNames: {
+    sledgehammer: 'Balyoz',
+    jackhammer: 'Hilti',
+    heavy_head: 'Ağır Başlık',
+    salvage_bonus: 'Hurda Ustası',
+  },
+  upgradeDesc: {
+    sledgehammer: 'Ağır darbe, geniş etki.',
+    jackhammer: 'Hızlı, basılı tutarak kır.',
+    heavy_head: 'Tüm aletlerde +%35 hasar.',
+    salvage_bonus: '+%50 hurda ve güçlü zayıf nokta.',
   },
 };
 
 export function getTranslations(locale: Locale): Translations {
-  return DICTIONARY[locale];
+  return locale === 'tr' ? TR : EN;
 }

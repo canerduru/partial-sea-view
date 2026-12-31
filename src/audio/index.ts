@@ -1,21 +1,333 @@
 /**
- * Audio controller stub for M0.
- * Web Audio synthesis and sound effects will be added in M2.
+ * Procedural Web Audio synthesizer for Partial Sea View (M2).
+ * Zero external audio files; unlocks lazily on first user gesture.
+ * Gracefully no-ops if Web Audio is unavailable or blocked.
  */
 
+import type { ToolId } from '../sim/economy';
+import type { CellMaterial } from '../sim/wall';
+
 export interface AudioController {
+  unlock(): void;
   isMuted(): boolean;
   setMuted(muted: boolean): void;
+  playImpact(toolId: ToolId, material: CellMaterial, isWeakSpot: boolean): void;
+  playCollapse(chunkCount: number): void;
+  playSurprise(kind: 'styrofoam' | 'copper_pipe'): void;
+  playShopBuy(): void;
+  playPriceTick(): void;
+  playEndingChord(): void;
+  dispose(): void;
 }
 
-export function createAudioController(): AudioController {
-  let muted = false;
+export interface AudioOptions {
+  initialMuted?: boolean;
+  onMuteChange?: (muted: boolean) => void;
+}
+
+export function createAudioController(options: AudioOptions = {}): AudioController {
+  let muted = options.initialMuted ?? false;
+  let ctx: AudioContext | null = null;
+  let noiseBuffer: AudioBuffer | null = null;
+  let lastPriceTickMs = 0;
+
+  function ensureContext(): AudioContext | null {
+    if (muted || typeof window === 'undefined') {
+      return null;
+    }
+    if (!ctx) {
+      const AudioCtor =
+        window.AudioContext ||
+        (window as Window & { webkitAudioContext?: typeof AudioContext })
+          .webkitAudioContext;
+      if (!AudioCtor) {
+        return null;
+      }
+      try {
+        ctx = new AudioCtor();
+      } catch {
+        return null;
+      }
+    }
+    if (ctx.state === 'suspended') {
+      ctx.resume().catch(() => {
+        // Ignore autoplay rejection until next gesture.
+      });
+    }
+    if (!noiseBuffer && ctx) {
+      const length = Math.floor(ctx.sampleRate * 0.6);
+      const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < length; i += 1) {
+        data[i] = Math.random() * 2 - 1;
+      }
+      noiseBuffer = buffer;
+    }
+    return ctx;
+  }
+
+  function unlock(): void {
+    const context = ensureContext();
+    if (context && context.state === 'suspended') {
+      context.resume().catch(() => {
+        // Safe to ignore.
+      });
+    }
+  }
+
+  function isMuted(): boolean {
+    return muted;
+  }
+
+  function setMuted(next: boolean): void {
+    muted = next;
+    options.onMuteChange?.(muted);
+  }
+
+  function playImpact(
+    toolId: ToolId,
+    material: CellMaterial,
+    isWeakSpot: boolean
+  ): void {
+    const context = ensureContext();
+    if (!context || !noiseBuffer) {
+      return;
+    }
+
+    const now = context.currentTime;
+    const pitchJitter = 0.88 + Math.random() * 0.24;
+    const isHeavy = toolId === 'sledgehammer';
+    const isJack = toolId === 'jackhammer';
+    const isConcrete = material === 'concrete_slab' || material === 'column';
+
+    // Layer 1: Low body thud.
+    const osc = context.createOscillator();
+    const oscGain = context.createGain();
+    osc.type = isHeavy ? 'triangle' : 'sine';
+    const startFreq = (isHeavy ? 96 : isJack ? 145 : 122) * pitchJitter;
+    osc.frequency.setValueAtTime(startFreq, now);
+    osc.frequency.exponentialRampToValueAtTime(
+      Math.max(32, startFreq * 0.34),
+      now + (isHeavy ? 0.16 : isJack ? 0.06 : 0.1)
+    );
+    oscGain.gain.setValueAtTime(isHeavy ? 0.28 : isJack ? 0.13 : 0.2, now);
+    oscGain.gain.exponentialRampToValueAtTime(
+      0.001,
+      now + (isHeavy ? 0.18 : isJack ? 0.07 : 0.12)
+    );
+    osc.connect(oscGain).connect(context.destination);
+    osc.start(now);
+    osc.stop(now + 0.2);
+
+    // Layer 2: Filtered masonry crack/crunch noise.
+    const noise = context.createBufferSource();
+    noise.buffer = noiseBuffer;
+    const filter = context.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(
+      (isConcrete ? 1450 : 920) * pitchJitter,
+      now
+    );
+    filter.Q.setValueAtTime(isConcrete ? 1.8 : 1.0, now);
+    const noiseGain = context.createGain();
+    noiseGain.gain.setValueAtTime(isHeavy ? 0.26 : isJack ? 0.14 : 0.18, now);
+    noiseGain.gain.exponentialRampToValueAtTime(
+      0.001,
+      now + (isHeavy ? 0.19 : isJack ? 0.06 : 0.11)
+    );
+    noise.connect(filter).connect(noiseGain).connect(context.destination);
+    noise.start(now, Math.random() * 0.25, 0.22);
+
+    // Layer 3: Crisp ring for weak spots or concrete/rebar hits.
+    if (isWeakSpot || isConcrete) {
+      const ring = context.createOscillator();
+      const ringGain = context.createGain();
+      ring.type = 'sine';
+      const ringFreq = (isWeakSpot ? 780 : 520) * pitchJitter;
+      ring.frequency.setValueAtTime(ringFreq, now);
+      ring.frequency.exponentialRampToValueAtTime(
+        ringFreq * 0.85,
+        now + (isWeakSpot ? 0.18 : 0.09)
+      );
+      ringGain.gain.setValueAtTime(isWeakSpot ? 0.14 : 0.06, now);
+      ringGain.gain.exponentialRampToValueAtTime(
+        0.001,
+        now + (isWeakSpot ? 0.2 : 0.1)
+      );
+      ring.connect(ringGain).connect(context.destination);
+      ring.start(now);
+      ring.stop(now + 0.22);
+    }
+  }
+
+  function playCollapse(chunkCount: number): void {
+    const context = ensureContext();
+    if (!context || !noiseBuffer) {
+      return;
+    }
+
+    const now = context.currentTime;
+    const scale = Math.min(1, 0.35 + chunkCount / 30);
+
+    // Deep lowpass rumble.
+    const rumble = context.createBufferSource();
+    rumble.buffer = noiseBuffer;
+    const filter = context.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(280 + scale * 180, now);
+    const gain = context.createGain();
+    gain.gain.setValueAtTime(0.01, now);
+    gain.gain.linearRampToValueAtTime(0.24 * scale, now + 0.06);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.55);
+    rumble.connect(filter).connect(gain).connect(context.destination);
+    rumble.start(now, 0, 0.6);
+
+    // Three staggered mini-clatter taps.
+    for (let i = 0; i < 3; i += 1) {
+      const delay = 0.08 + i * 0.09 + Math.random() * 0.04;
+      const tap = context.createOscillator();
+      const tapGain = context.createGain();
+      tap.type = 'triangle';
+      tap.frequency.setValueAtTime(140 + Math.random() * 90, now + delay);
+      tap.frequency.exponentialRampToValueAtTime(55, now + delay + 0.08);
+      tapGain.gain.setValueAtTime(0.09 * scale, now + delay);
+      tapGain.gain.exponentialRampToValueAtTime(0.001, now + delay + 0.09);
+      tap.connect(tapGain).connect(context.destination);
+      tap.start(now + delay);
+      tap.stop(now + delay + 0.1);
+    }
+  }
+
+  function playSurprise(kind: 'styrofoam' | 'copper_pipe'): void {
+    const context = ensureContext();
+    if (!context || !noiseBuffer) {
+      return;
+    }
+    const now = context.currentTime;
+
+    if (kind === 'styrofoam') {
+      const pop = context.createOscillator();
+      const popGain = context.createGain();
+      pop.type = 'sine';
+      pop.frequency.setValueAtTime(420, now);
+      pop.frequency.exponentialRampToValueAtTime(110, now + 0.16);
+      popGain.gain.setValueAtTime(0.2, now);
+      popGain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+      pop.connect(popGain).connect(context.destination);
+      pop.start(now);
+      pop.stop(now + 0.2);
+
+      const fizz = context.createBufferSource();
+      fizz.buffer = noiseBuffer;
+      const filter = context.createBiquadFilter();
+      filter.type = 'highpass';
+      filter.frequency.setValueAtTime(1800, now);
+      const fizzGain = context.createGain();
+      fizzGain.gain.setValueAtTime(0.16, now);
+      fizzGain.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
+      fizz.connect(filter).connect(fizzGain).connect(context.destination);
+      fizz.start(now, 0.1, 0.28);
+      return;
+    }
+
+    // Warm copper pipe chime.
+    for (const [idx, freq] of [587.33, 880, 1174.66].entries()) {
+      const osc = context.createOscillator();
+      const g = context.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, now + idx * 0.055);
+      g.gain.setValueAtTime(0.12, now + idx * 0.055);
+      g.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.055 + 0.35);
+      osc.connect(g).connect(context.destination);
+      osc.start(now + idx * 0.055);
+      osc.stop(now + idx * 0.055 + 0.38);
+    }
+  }
+
+  function playShopBuy(): void {
+    const context = ensureContext();
+    if (!context) {
+      return;
+    }
+    const now = context.currentTime;
+    for (const [idx, freq] of [523.25, 659.25].entries()) {
+      const osc = context.createOscillator();
+      const g = context.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, now + idx * 0.07);
+      g.gain.setValueAtTime(0.12, now + idx * 0.07);
+      g.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.07 + 0.18);
+      osc.connect(g).connect(context.destination);
+      osc.start(now + idx * 0.07);
+      osc.stop(now + idx * 0.07 + 0.2);
+    }
+  }
+
+  function playPriceTick(): void {
+    const nowMs = performance.now();
+    if (nowMs - lastPriceTickMs < 180) {
+      return;
+    }
+    lastPriceTickMs = nowMs;
+
+    const context = ensureContext();
+    if (!context) {
+      return;
+    }
+    const now = context.currentTime;
+    const osc = context.createOscillator();
+    const g = context.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(1040, now);
+    g.gain.setValueAtTime(0.03, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.035);
+    osc.connect(g).connect(context.destination);
+    osc.start(now);
+    osc.stop(now + 0.04);
+  }
+
+  function playEndingChord(): void {
+    const context = ensureContext();
+    if (!context) {
+      return;
+    }
+    const now = context.currentTime;
+    // Warm major-7th Aegean evening chord (C4, E4, G4, B4).
+    const freqs = [261.63, 329.63, 392.0, 493.88];
+    freqs.forEach((freq, i) => {
+      const osc = context.createOscillator();
+      const g = context.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, now + i * 0.08);
+      g.gain.setValueAtTime(0.001, now + i * 0.08);
+      g.gain.linearRampToValueAtTime(0.07, now + i * 0.08 + 0.35);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 2.6);
+      osc.connect(g).connect(context.destination);
+      osc.start(now + i * 0.08);
+      osc.stop(now + 2.7);
+    });
+  }
+
+  function dispose(): void {
+    if (ctx) {
+      ctx.close().catch(() => {
+        // Ignore close errors.
+      });
+      ctx = null;
+    }
+    noiseBuffer = null;
+  }
+
   return {
-    isMuted(): boolean {
-      return muted;
-    },
-    setMuted(next: boolean): void {
-      muted = next;
-    },
+    unlock,
+    isMuted,
+    setMuted,
+    playImpact,
+    playCollapse,
+    playSurprise,
+    playShopBuy,
+    playPriceTick,
+    playEndingChord,
+    dispose,
   };
 }

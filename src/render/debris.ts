@@ -37,7 +37,7 @@ export interface DebrisController {
     position: THREE.Vector3,
     impactPos: THREE.Vector3,
     material: CellMaterial,
-    cause: 'hit' | 'collapse'
+    cause: 'hit' | 'collapse' | 'surprise'
   ): void;
   stepPhysics(dt?: number): void;
   renderInterpolated(alpha: number): void;
@@ -250,7 +250,7 @@ export async function createDebrisPool(
     position: THREE.Vector3,
     impactPos: THREE.Vector3,
     material: CellMaterial,
-    cause: 'hit' | 'collapse'
+    cause: 'hit' | 'collapse' | 'surprise'
   ): void {
     const body = pickBody();
     if (!body.active) {

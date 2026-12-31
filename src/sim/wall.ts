@@ -1,9 +1,18 @@
 /**
- * Pure TypeScript breakable wall grid (32x20), damage stages,
- * gravity-aware overhang support collapse, and sea-view % calculation.
+ * Pure TypeScript breakable wall grid (32x20), damage stages, weak spots,
+ * hidden contractor surprises, gravity-aware overhang support collapse,
+ * and sea-view % calculation.
  */
 
-import { CELL_HP, HAMMER, SUPPORT, VIEW_WEIGHT, WALL_GRID } from './balance';
+import {
+  CELL_HP,
+  SUPPORT,
+  SURPRISES,
+  TOOLS,
+  VIEW_WEIGHT,
+  WALL_GRID,
+  WEAK_SPOT,
+} from './balance';
 import type { SeededRng } from './rng';
 
 export type CellMaterial =
@@ -14,6 +23,8 @@ export type CellMaterial =
 
 export type CellStage = 'intact' | 'cracked' | 'gone';
 
+export type HiddenSurprise = 'none' | 'styrofoam' | 'copper_pipe';
+
 export interface WallCell {
   col: number;
   row: number;
@@ -23,6 +34,7 @@ export interface WallCell {
   maxHp: number;
   stage: CellStage;
   viewWeight: number;
+  hiddenSurprise: HiddenSurprise;
   variant: number;
   rotStep: number;
   jitterX: number;
@@ -39,6 +51,7 @@ export interface WallState {
   totalViewWeight: number;
   brokenViewWeight: number;
   seaViewPercent: number;
+  weakSpotIndex: number | null;
 }
 
 export type WallEvent =
@@ -57,7 +70,7 @@ export type WallEvent =
       col: number;
       row: number;
       material: CellMaterial;
-      cause: 'hit' | 'collapse';
+      cause: 'hit' | 'collapse' | 'surprise';
       variant: number;
       impactCol: number;
       impactRow: number;
@@ -66,7 +79,29 @@ export type WallEvent =
       type: 'chunk_collapsed';
       count: number;
       cells: number[];
+      materials: CellMaterial[];
+    }
+  | {
+      type: 'weak_spot_hit';
+      col: number;
+      row: number;
+    }
+  | {
+      type: 'surprise_triggered';
+      kind: 'styrofoam' | 'copper_pipe';
+      col: number;
+      row: number;
+      bonusScrap: number;
     };
+
+export interface HitOptions {
+  damage?: number;
+  splashRadius?: number;
+  splashDamage?: number;
+  weakSpotMult?: number;
+  aimForgiveRadius?: number;
+  rng?: SeededRng;
+}
 
 function cellIndex(cols: number, col: number, row: number): number {
   return row * cols + col;
@@ -96,13 +131,75 @@ function computeViewWeight(cols: number, rows: number, col: number, row: number)
   return VIEW_WEIGHT.outer;
 }
 
+export function refreshWeakSpot(wall: WallState, rng?: SeededRng): void {
+  if (wall.brokenCells >= wall.totalCells) {
+    wall.weakSpotIndex = null;
+    return;
+  }
+
+  // Prefer alive cells adjacent to a broken or cracked cell so the weak spot
+  // reads as a spreading fault line right where the player is working.
+  const frontier: WallCell[] = [];
+  const interiorJunctions: WallCell[] = [];
+  const fallbackAlive: WallCell[] = [];
+
+  for (const cell of wall.cells) {
+    if (cell.stage === 'gone') {
+      continue;
+    }
+    fallbackAlive.push(cell);
+
+    let nearDamage = false;
+    for (const [dc, dr] of [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1],
+    ] as const) {
+      const nb = getCell(wall, cell.col + dc, cell.row + dr);
+      if (nb && nb.stage !== 'intact') {
+        nearDamage = true;
+        break;
+      }
+    }
+    if (nearDamage) {
+      frontier.push(cell);
+    } else if (
+      cell.col >= 4 &&
+      cell.col <= wall.cols - 5 &&
+      cell.row >= 3 &&
+      cell.row <= wall.rows - 4 &&
+      (cell.material === 'plaster_brick' || cell.material === 'bare_brick')
+    ) {
+      interiorJunctions.push(cell);
+    }
+  }
+
+  const pool =
+    frontier.length > 0
+      ? frontier
+      : interiorJunctions.length > 0
+        ? interiorJunctions
+        : fallbackAlive;
+
+  if (pool.length === 0) {
+    wall.weakSpotIndex = null;
+    return;
+  }
+
+  const pickIdx = rng
+    ? Math.floor(rng.next() * pool.length)
+    : (wall.brokenCells * 7 + 3) % pool.length;
+  wall.weakSpotIndex = pool[pickIdx]?.index ?? pool[0]!.index;
+}
+
 export function createWall(rng: SeededRng): WallState {
   const { cols, rows, variants } = WALL_GRID;
   const totalCells = cols * rows;
   const slabRowSet = new Set<number>(WALL_GRID.slabRows);
   const columnColSet = new Set<number>(WALL_GRID.columnCols);
 
-  // Seeded worn brick patches so the wall doesn't look uniform before first hit.
+  // Seeded worn brick patches so the wall has texture before first hit.
   const patches: Array<{ cx: number; cy: number; r: number }> = [];
   for (let i = 0; i < WALL_GRID.wornPatchCount; i += 1) {
     patches.push({
@@ -113,6 +210,7 @@ export function createWall(rng: SeededRng): WallState {
   }
 
   const cells: WallCell[] = [];
+  const surpriseCandidates: WallCell[] = [];
   let totalViewWeight = 0;
 
   for (let row = 0; row < rows; row += 1) {
@@ -136,7 +234,7 @@ export function createWall(rng: SeededRng): WallState {
       const viewWeight = computeViewWeight(cols, rows, col, row);
       totalViewWeight += viewWeight;
 
-      cells.push({
+      const cell: WallCell = {
         col,
         row,
         index: cellIndex(cols, col, row),
@@ -145,16 +243,46 @@ export function createWall(rng: SeededRng): WallState {
         maxHp,
         stage: 'intact',
         viewWeight,
+        hiddenSurprise: 'none',
         variant: Math.floor(rng.next() * variants),
         rotStep: Math.floor(rng.next() * 4),
         jitterX: (rng.next() * 2 - 1) * WALL_GRID.jitterXZ,
         jitterY: (rng.next() * 2 - 1) * WALL_GRID.jitterY,
         jitterZ: (rng.next() * 2 - 1) * WALL_GRID.jitterXZ,
-      });
+      };
+      cells.push(cell);
+
+      if (
+        material === 'plaster_brick' &&
+        col >= 4 &&
+        col <= 27 &&
+        row >= 3 &&
+        row <= 16
+      ) {
+        surpriseCandidates.push(cell);
+      }
     }
   }
 
-  return {
+  // Seed hidden contractor surprises (styrofoam filler & stray copper pipe).
+  for (let i = surpriseCandidates.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(rng.next() * (i + 1));
+    const tmp = surpriseCandidates[i]!;
+    surpriseCandidates[i] = surpriseCandidates[j]!;
+    surpriseCandidates[j] = tmp;
+  }
+
+  let cursor = 0;
+  for (let i = 0; i < SURPRISES.styrofoamCount && cursor < surpriseCandidates.length; i += 1) {
+    surpriseCandidates[cursor]!.hiddenSurprise = 'styrofoam';
+    cursor += 1;
+  }
+  for (let i = 0; i < SURPRISES.copperPipeCount && cursor < surpriseCandidates.length; i += 1) {
+    surpriseCandidates[cursor]!.hiddenSurprise = 'copper_pipe';
+    cursor += 1;
+  }
+
+  const wall: WallState = {
     cols,
     rows,
     cells,
@@ -163,7 +291,11 @@ export function createWall(rng: SeededRng): WallState {
     totalViewWeight,
     brokenViewWeight: 0,
     seaViewPercent: 0,
+    weakSpotIndex: null,
   };
+
+  refreshWeakSpot(wall, rng);
+  return wall;
 }
 
 export function getCell(wall: WallState, col: number, row: number): WallCell | null {
@@ -204,7 +336,7 @@ export function findHittableCell(
   wall: WallState,
   targetCol: number,
   targetRow: number,
-  maxRadius: number = HAMMER.aimForgiveRadiusCells
+  maxRadius: number = TOOLS.hammer.aimForgiveRadiusCells
 ): WallCell | null {
   const direct = getCell(wall, targetCol, targetRow);
   if (direct && direct.stage !== 'gone') {
@@ -232,6 +364,71 @@ export function findHittableCell(
   return best;
 }
 
+function triggerCellSurprise(
+  wall: WallState,
+  cell: WallCell,
+  impactCol: number,
+  impactRow: number,
+  events: WallEvent[],
+  surpriseQueue: WallCell[]
+): void {
+  if (cell.hiddenSurprise === 'none') {
+    return;
+  }
+  const kind = cell.hiddenSurprise;
+  cell.hiddenSurprise = 'none';
+
+  if (kind === 'copper_pipe') {
+    events.push({
+      type: 'surprise_triggered',
+      kind: 'copper_pipe',
+      col: cell.col,
+      row: cell.row,
+      bonusScrap: SURPRISES.copperPipeScrap,
+    });
+    return;
+  }
+
+  // Styrofoam contractor filler: shatters nearby alive cells in one pop.
+  events.push({
+    type: 'surprise_triggered',
+    kind: 'styrofoam',
+    col: cell.col,
+    row: cell.row,
+    bonusScrap: 0,
+  });
+
+  const rad = SURPRISES.styrofoamBlastRadius;
+  const rCeil = Math.ceil(rad);
+  for (let dr = -rCeil; dr <= rCeil; dr += 1) {
+    for (let dc = -rCeil; dc <= rCeil; dc += 1) {
+      if (Math.hypot(dc, dr) > rad) {
+        continue;
+      }
+      const neighbor = getCell(wall, cell.col + dc, cell.row + dr);
+      if (!neighbor || neighbor.stage === 'gone') {
+        continue;
+      }
+      neighbor.hp = 0;
+      neighbor.stage = 'gone';
+      events.push({
+        type: 'cell_broken',
+        index: neighbor.index,
+        col: neighbor.col,
+        row: neighbor.row,
+        material: neighbor.material,
+        cause: 'surprise',
+        variant: neighbor.variant,
+        impactCol,
+        impactRow,
+      });
+      if (neighbor.hiddenSurprise !== 'none') {
+        surpriseQueue.push(neighbor);
+      }
+    }
+  }
+}
+
 /**
  * Gravity-aware support propagation using bucketed Dijkstra minimizing overhang span:
  * - Roots (span 0): bottom slab (row 0) and left/right hotel shear walls (col 0, cols-1).
@@ -244,7 +441,8 @@ function collapseUnsupportedCells(
   wall: WallState,
   impactCol: number,
   impactRow: number,
-  events: WallEvent[]
+  events: WallEvent[],
+  surpriseQueue: WallCell[]
 ): void {
   const { cols, rows, cells } = wall;
   const maxSpan = Math.max(SUPPORT.brickMaxOverhang, SUPPORT.structuralMaxOverhang);
@@ -288,7 +486,6 @@ function collapseUnsupportedCells(
         continue;
       }
 
-      // Upward compression support.
       if (cell.row + 1 < rows) {
         const nIdx = cellIndex(cols, cell.col, cell.row + 1);
         const neighbor = cells[nIdx];
@@ -301,7 +498,6 @@ function collapseUnsupportedCells(
         }
       }
 
-      // Sideways overhang support.
       for (const dc of [-1, 1] as const) {
         const nc = cell.col + dc;
         if (nc < 0 || nc >= cols) {
@@ -319,7 +515,6 @@ function collapseUnsupportedCells(
         }
       }
 
-      // Limited structural hang-down (never hangs brick chains upside-down).
       if (span === 0 && SUPPORT.structuralMaxHangDown > 0 && cell.row - 1 >= 0) {
         const nIdx = cellIndex(cols, cell.col, cell.row - 1);
         const neighbor = cells[nIdx];
@@ -335,11 +530,13 @@ function collapseUnsupportedCells(
   }
 
   const collapsedIndices: number[] = [];
+  const collapsedMaterials: CellMaterial[] = [];
   for (const cell of cells) {
     if (cell.stage !== 'gone' && (bestSpan[cell.index] ?? INF) === INF) {
       cell.hp = 0;
       cell.stage = 'gone';
       collapsedIndices.push(cell.index);
+      collapsedMaterials.push(cell.material);
       events.push({
         type: 'cell_broken',
         index: cell.index,
@@ -351,6 +548,9 @@ function collapseUnsupportedCells(
         impactCol,
         impactRow,
       });
+      if (cell.hiddenSurprise !== 'none') {
+        surpriseQueue.push(cell);
+      }
     }
   }
 
@@ -359,6 +559,7 @@ function collapseUnsupportedCells(
       type: 'chunk_collapsed',
       count: collapsedIndices.length,
       cells: collapsedIndices,
+      materials: collapsedMaterials,
     });
   }
 }
@@ -367,22 +568,47 @@ export function hitWallAt(
   wall: WallState,
   targetCol: number,
   targetRow: number,
-  damage: number = HAMMER.damage,
-  splashRadius: number = HAMMER.splashRadiusCells,
-  splashDamage: number = HAMMER.splashDamage
+  damageOrOptions?: number | HitOptions,
+  splashRadiusArg?: number,
+  splashDamageArg?: number
 ): WallEvent[] {
+  let damage: number;
+  let splashRadius: number;
+  let splashDamage: number;
+  let weakSpotMult: number;
+  let aimForgiveRadius: number;
+  let rng: SeededRng | undefined;
+
+  if (typeof damageOrOptions === 'object' && damageOrOptions !== null) {
+    damage = damageOrOptions.damage ?? TOOLS.hammer.damage;
+    splashRadius = damageOrOptions.splashRadius ?? TOOLS.hammer.splashRadius;
+    splashDamage = damageOrOptions.splashDamage ?? TOOLS.hammer.splashDamage;
+    weakSpotMult = damageOrOptions.weakSpotMult ?? WEAK_SPOT.baseDamageMult;
+    aimForgiveRadius =
+      damageOrOptions.aimForgiveRadius ?? TOOLS.hammer.aimForgiveRadiusCells;
+    rng = damageOrOptions.rng;
+  } else {
+    damage = damageOrOptions ?? TOOLS.hammer.damage;
+    splashRadius = splashRadiusArg ?? TOOLS.hammer.splashRadius;
+    splashDamage = splashDamageArg ?? TOOLS.hammer.splashDamage;
+    weakSpotMult = WEAK_SPOT.baseDamageMult;
+    aimForgiveRadius = TOOLS.hammer.aimForgiveRadiusCells;
+  }
+
   const events: WallEvent[] = [];
-  const center = findHittableCell(
-    wall,
-    targetCol,
-    targetRow,
-    HAMMER.aimForgiveRadiusCells
-  );
+  const center = findHittableCell(wall, targetCol, targetRow, aimForgiveRadius);
   if (!center) {
     return events;
   }
 
+  const hitWeakSpot = wall.weakSpotIndex === center.index;
+  const centerMult = hitWeakSpot ? weakSpotMult : 1;
+  if (hitWeakSpot) {
+    events.push({ type: 'weak_spot_hit', col: center.col, row: center.row });
+  }
+
   let anyBroken = false;
+  const surpriseQueue: WallCell[] = [];
   const rCeil = Math.ceil(splashRadius);
 
   for (let dr = -rCeil; dr <= rCeil; dr += 1) {
@@ -398,8 +624,10 @@ export function hitWallAt(
 
       const applied =
         dc === 0 && dr === 0
-          ? damage
-          : splashDamage * Math.max(0.25, 1 - dist / (splashRadius + 0.35));
+          ? damage * centerMult
+          : splashDamage *
+            (hitWeakSpot ? 1.35 : 1) *
+            Math.max(0.25, 1 - dist / (splashRadius + 0.35));
 
       const prevStage = cell.stage;
       cell.hp = Math.max(0, cell.hp - applied);
@@ -418,6 +646,9 @@ export function hitWallAt(
           impactCol: center.col,
           impactRow: center.row,
         });
+        if (cell.hiddenSurprise !== 'none') {
+          surpriseQueue.push(cell);
+        }
       } else if (cell.hp < cell.maxHp) {
         cell.stage = 'cracked';
         if (prevStage !== cell.stage || applied > 0) {
@@ -435,12 +666,42 @@ export function hitWallAt(
     }
   }
 
+  // Drain any triggered contractor surprises and run collapse once after.
+  while (surpriseQueue.length > 0) {
+    const surpriseCell = surpriseQueue.shift()!;
+    triggerCellSurprise(
+      wall,
+      surpriseCell,
+      center.col,
+      center.row,
+      events,
+      surpriseQueue
+    );
+  }
+
   if (anyBroken) {
-    collapseUnsupportedCells(wall, center.col, center.row, events);
+    collapseUnsupportedCells(wall, center.col, center.row, events, surpriseQueue);
+    while (surpriseQueue.length > 0) {
+      const surpriseCell = surpriseQueue.shift()!;
+      triggerCellSurprise(
+        wall,
+        surpriseCell,
+        center.col,
+        center.row,
+        events,
+        surpriseQueue
+      );
+      collapseUnsupportedCells(wall, center.col, center.row, events, surpriseQueue);
+    }
   }
 
   if (events.length > 0) {
     recomputeWallStats(wall);
+    const prevWeak =
+      wall.weakSpotIndex !== null ? wall.cells[wall.weakSpotIndex] : null;
+    if (hitWeakSpot || !prevWeak || prevWeak.stage === 'gone') {
+      refreshWeakSpot(wall, rng);
+    }
   }
 
   return events;
@@ -467,6 +728,7 @@ export function forceBreakAllCells(wall: WallState): WallEvent[] {
   }
   if (events.length > 0) {
     recomputeWallStats(wall);
+    wall.weakSpotIndex = null;
   }
   return events;
 }

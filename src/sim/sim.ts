@@ -4,12 +4,23 @@
  * Deterministic for a given seed and sequence of inputs.
  */
 
-import { DEFAULT_SEED, FIXED_DT, GULET_DRIFT, HAMMER } from './balance';
+import { DEFAULT_SEED, FIXED_DT, GULET_DRIFT } from './balance';
+import {
+  buyUpgrade,
+  computeScrapForEvents,
+  createEconomyState,
+  equipTool,
+  getEffectiveToolStats,
+  type EconomyState,
+  type ToolId,
+  type UpgradeId,
+} from './economy';
 import { createRng, type SeededRng } from './rng';
 import {
   createWall,
   findHittableCell,
   hitWallAt,
+  type CellMaterial,
   type WallEvent,
   type WallState,
 } from './wall';
@@ -25,19 +36,46 @@ export type SwingPhase = 'idle' | 'windup' | 'recover';
 
 export type SimEvent =
   | WallEvent
-  | { type: 'swing_start'; targetCol: number; targetRow: number }
-  | { type: 'impact'; col: number; row: number };
+  | { type: 'swing_start'; toolId: ToolId; targetCol: number; targetRow: number }
+  | {
+      type: 'impact';
+      toolId: ToolId;
+      col: number;
+      row: number;
+      material: CellMaterial;
+      freezeFrames: number;
+      cameraKick: number;
+      isWeakSpot: boolean;
+    }
+  | {
+      type: 'scrap_gained';
+      amount: number;
+      baseScrap: number;
+      collapseBonus: number;
+      weakSpotBonus: number;
+      surpriseBonus: number;
+      col: number;
+      row: number;
+    }
+  | { type: 'upgrade_bought'; id: UpgradeId; cost: number }
+  | { type: 'tool_equipped'; toolId: ToolId }
+  | { type: 'ending_reached'; completionSeconds: number }
+  | { type: 'ending_chosen'; choice: 'sell' | 'keep' }
+  | { type: 'full_game_interest_recorded' };
 
 export interface SimState {
   seed: number;
   tick: number;
   elapsedSeconds: number;
   wall: WallState;
+  economy: EconomyState;
   hitCooldown: number;
+  impactFreezeTicks: number;
   totalHits: number;
   totalCollapsedCells: number;
   swingPhase: SwingPhase;
   swingTimer: number;
+  swingTool: ToolId;
   swingTargetCol: number;
   swingTargetRow: number;
   pendingHitCol: number | null;
@@ -50,8 +88,10 @@ export interface SimRenderSnapshot {
   elapsedSeconds: number;
   swingPhase: SwingPhase;
   swingTimer: number;
+  swingTool: ToolId;
   swingTargetCol: number;
   swingTargetRow: number;
+  impactFreezeTicks: number;
   guletPhase: number;
 }
 
@@ -69,16 +109,20 @@ const EMPTY_INPUT: SimInput = {
 
 function buildInitialState(seed: number, rng: SeededRng): SimState {
   const wall = createWall(rng);
+  const economy = createEconomyState();
   return {
     seed,
     tick: 0,
     elapsedSeconds: 0,
     wall,
+    economy,
     hitCooldown: 0,
+    impactFreezeTicks: 0,
     totalHits: 0,
     totalCollapsedCells: 0,
     swingPhase: 'idle',
     swingTimer: 0,
+    swingTool: economy.activeTool,
     swingTargetCol: Math.floor(wall.cols / 2),
     swingTargetRow: Math.floor(wall.rows / 2),
     pendingHitCol: null,
@@ -102,19 +146,71 @@ export function resetSim(sim: Sim, seed?: number): void {
   sim.state = buildInitialState(nextSeed, sim.rng);
 }
 
+export function purchaseUpgrade(sim: Sim, id: UpgradeId): SimEvent[] {
+  const res = buyUpgrade(sim.state.economy, id);
+  if (!res.ok) {
+    return [];
+  }
+  return [{ type: 'upgrade_bought', id, cost: res.cost }];
+}
+
+export function selectTool(sim: Sim, toolId: ToolId): SimEvent[] {
+  if (!equipTool(sim.state.economy, toolId)) {
+    return [];
+  }
+  return [{ type: 'tool_equipped', toolId }];
+}
+
+export function chooseEnding(sim: Sim, choice: 'sell' | 'keep'): SimEvent[] {
+  if (sim.state.economy.endingPhase !== 'choosing') {
+    return [];
+  }
+  sim.state.economy.endingPhase = choice === 'sell' ? 'sold' : 'kept';
+  return [{ type: 'ending_chosen', choice }];
+}
+
+export function recordFullGameInterest(sim: Sim): SimEvent[] {
+  if (sim.state.economy.fullGameInterest) {
+    return [];
+  }
+  sim.state.economy.fullGameInterest = true;
+  return [{ type: 'full_game_interest_recorded' }];
+}
+
 export function stepSim(sim: Sim, input: SimInput = EMPTY_INPUT): SimEvent[] {
   const { state } = sim;
   const events: SimEvent[] = [];
 
   state.tick += 1;
   state.elapsedSeconds = state.tick * FIXED_DT;
-  state.hitCooldown = Math.max(0, state.hitCooldown - FIXED_DT);
   state.guletPhase =
     (GULET_DRIFT.initialPhase + state.elapsedSeconds / GULET_DRIFT.cycleSeconds) % 1;
 
-  // Advance active hammer swing state machine: windup -> impact -> recover -> idle.
+  // Pause wall interaction once the 100% ending is reached; keep gulet drifting.
+  if (state.economy.endingPhase !== 'playing') {
+    state.swingPhase = 'idle';
+    state.swingTimer = 0;
+    state.impactFreezeTicks = 0;
+    return events;
+  }
+
+  // Impact freeze holds the strike pose briefly for tactile punch.
+  if (state.impactFreezeTicks > 0) {
+    state.impactFreezeTicks -= 1;
+    return events;
+  }
+
+  state.hitCooldown = Math.max(0, state.hitCooldown - FIXED_DT);
+
+  const toolStats = getEffectiveToolStats(state.economy);
+
   if (state.swingPhase === 'windup') {
-    state.swingTimer += FIXED_DT / HAMMER.windupSeconds;
+    const activeToolStats = getEffectiveToolStats({
+      ...state.economy,
+      activeTool: state.swingTool,
+    });
+    state.swingTimer += FIXED_DT / Math.max(FIXED_DT, activeToolStats.windupSeconds);
+
     if (state.swingTimer >= 1) {
       const impactCol = state.pendingHitCol;
       const impactRow = state.pendingHitRow;
@@ -124,35 +220,89 @@ export function stepSim(sim: Sim, input: SimInput = EMPTY_INPUT): SimEvent[] {
       state.swingTimer = 0;
 
       if (impactCol !== null && impactRow !== null) {
-        const wallEvents = hitWallAt(
+        const targetCell = findHittableCell(
           state.wall,
           impactCol,
           impactRow,
-          HAMMER.damage,
-          HAMMER.splashRadiusCells,
-          HAMMER.splashDamage
+          activeToolStats.aimForgiveRadiusCells
         );
+        const hitMaterial: CellMaterial = targetCell?.material ?? 'plaster_brick';
+        const wallEvents = hitWallAt(state.wall, impactCol, impactRow, {
+          damage: activeToolStats.damage,
+          splashRadius: activeToolStats.splashRadius,
+          splashDamage: activeToolStats.splashDamage,
+          weakSpotMult: activeToolStats.weakSpotMult,
+          aimForgiveRadius: activeToolStats.aimForgiveRadiusCells,
+          rng: sim.rng,
+        });
+
         if (wallEvents.length > 0) {
+          const isWeakSpot = wallEvents.some((e) => e.type === 'weak_spot_hit');
           state.totalHits += 1;
-          events.push({ type: 'impact', col: impactCol, row: impactRow });
+          state.impactFreezeTicks =
+            activeToolStats.freezeFrames + (isWeakSpot ? 2 : 0);
+
+          events.push({
+            type: 'impact',
+            toolId: activeToolStats.id,
+            col: impactCol,
+            row: impactRow,
+            material: hitMaterial,
+            freezeFrames: state.impactFreezeTicks,
+            cameraKick: activeToolStats.cameraKick * (isWeakSpot ? 1.45 : 1),
+            isWeakSpot,
+          });
+
           for (const ev of wallEvents) {
             if (ev.type === 'chunk_collapsed') {
               state.totalCollapsedCells += ev.count;
             }
             events.push(ev);
           }
+
+          const scrapBreakdown = computeScrapForEvents(state.economy, wallEvents);
+          if (scrapBreakdown.totalGain > 0) {
+            state.economy.scrap += scrapBreakdown.totalGain;
+            state.economy.totalScrapEarned += scrapBreakdown.totalGain;
+            events.push({
+              type: 'scrap_gained',
+              amount: scrapBreakdown.totalGain,
+              baseScrap: scrapBreakdown.baseScrap,
+              collapseBonus: scrapBreakdown.collapseBonus,
+              weakSpotBonus: scrapBreakdown.weakSpotBonus,
+              surpriseBonus: scrapBreakdown.surpriseBonus,
+              col: impactCol,
+              row: impactRow,
+            });
+          }
+
+          if (
+            state.wall.seaViewPercent >= 100 &&
+            state.economy.endingPhase === 'playing'
+          ) {
+            state.economy.endingPhase = 'choosing';
+            state.economy.completionSeconds = state.elapsedSeconds;
+            events.push({
+              type: 'ending_reached',
+              completionSeconds: state.elapsedSeconds,
+            });
+          }
         }
       }
     }
   } else if (state.swingPhase === 'recover') {
-    state.swingTimer += FIXED_DT / HAMMER.followThroughSeconds;
+    const activeToolStats = getEffectiveToolStats({
+      ...state.economy,
+      activeTool: state.swingTool,
+    });
+    state.swingTimer +=
+      FIXED_DT / Math.max(FIXED_DT, activeToolStats.followThroughSeconds);
     if (state.swingTimer >= 1) {
       state.swingPhase = 'idle';
       state.swingTimer = 0;
     }
   }
 
-  // Start a new swing only when idle, off cooldown, and aiming at a real alive cell.
   const wantsHit = input.triggerHit || input.holding;
   if (
     wantsHit &&
@@ -165,18 +315,20 @@ export function stepSim(sim: Sim, input: SimInput = EMPTY_INPUT): SimEvent[] {
       state.wall,
       input.aimCol,
       input.aimRow,
-      HAMMER.aimForgiveRadiusCells
+      toolStats.aimForgiveRadiusCells
     );
     if (hittable) {
       state.swingPhase = 'windup';
       state.swingTimer = 0;
+      state.swingTool = toolStats.id;
       state.swingTargetCol = hittable.col;
       state.swingTargetRow = hittable.row;
       state.pendingHitCol = hittable.col;
       state.pendingHitRow = hittable.row;
-      state.hitCooldown = HAMMER.cooldownSeconds;
+      state.hitCooldown = toolStats.cooldownSeconds;
       events.push({
         type: 'swing_start',
+        toolId: toolStats.id,
         targetCol: hittable.col,
         targetRow: hittable.row,
       });
@@ -192,8 +344,10 @@ export function snapshotSimForRender(state: SimState): SimRenderSnapshot {
     elapsedSeconds: state.elapsedSeconds,
     swingPhase: state.swingPhase,
     swingTimer: state.swingTimer,
+    swingTool: state.swingTool,
     swingTargetCol: state.swingTargetCol,
     swingTargetRow: state.swingTargetRow,
+    impactFreezeTicks: state.impactFreezeTicks,
     guletPhase: state.guletPhase,
   };
 }
