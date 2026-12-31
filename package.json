@@ -9,7 +9,7 @@
     "build": "vite build",
     "build:web": "VITE_PLATFORM=web vite build --base=./",
     "preview": "vite preview",
-    "assets": "/Applications/Blender.app/Contents/MacOS/Blender --background --python tools/blender/blockout.py",
+    "assets": "/Applications/Blender.app/Contents/MacOS/Blender --background --python tools/blender/blockout.py && /Applications/Blender.app/Contents/MacOS/Blender --background --python tools/blender/dress_scene.py",
     "test": "vitest run",
     "test:e2e": "playwright test"
   },
