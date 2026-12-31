@@ -281,9 +281,9 @@ body {
 .shop-drawer {
   position: fixed;
   right: max(10px, env(safe-area-inset-right));
-  bottom: max(12px, env(safe-area-inset-bottom));
+  bottom: max(70px, calc(env(safe-area-inset-bottom) + 64px));
   width: min(92vw, 310px);
-  max-height: 68dvh;
+  max-height: 62dvh;
   display: flex;
   flex-direction: column;
   border-radius: 10px;

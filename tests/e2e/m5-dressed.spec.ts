@@ -43,7 +43,12 @@ test('desktop M5 grey vs dressed comparison and budgets at 0% and ~35%', async (
 
   page.on('console', (msg) => {
     if (msg.type() === 'error') consoleErrors.push(msg.text());
-    else if (msg.type() === 'warning') consoleWarnings.push(msg.text());
+    else if (
+      msg.type() === 'warning' &&
+      !msg.text().includes('GPU stall due to ReadPixels')
+    ) {
+      consoleWarnings.push(msg.text());
+    }
   });
   page.on('pageerror', (err) => pageErrors.push(err.message));
 

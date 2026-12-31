@@ -88,16 +88,37 @@ After tuning pass 2 (`CELL_HP 3/5/13/18`, `CELL_SCRAP 2/3/8/10`, costs `160/380/
 | random | 50 | 0 | 158.7s | 200.3s | 273.5s | 219–312s | 5264/2670 | none |
 | slow | 50 | 0 | 194.4s | 253.1s | 351.7s | 301–391s | 5263/2670 | none |
 
+- **M7+ (5-role multi-floor crew, site props, soaring seagulls, 1-click quick-buy)**:
+  - `53499e5`: Expanded `?workers=1` roster from 2 to **5 distinct roles across 2 floor levels** (`mason`, `foreman`, `carrier` on lower slab `floor 0`; `scaffold_mason`, `inspector` on upper slab `floor 1` with tall steel scaffolds), same-floor lateral spacing, round-robin night brick-laying, and sculpted articulated `CapsuleGeometry` rigs sharing ONE vertex-colored `MeshStandardMaterial` (distinct vests/overalls/harnesses, hard hats, sunglasses/headlamp, clipboard, terracotta brick stack, spirit level, mortar bucket & trowel).
+  - `d7dc182`: Added `src/render/siteProps.ts` (3 draw calls: brick Euro-pallet, cement bags, safety cones, A-frame warning sign, wheelbarrow, leaning ladder, concrete mixer + rotating drum, tripod halogen floodlight, bent rebar, and breezing caution tape) and `src/render/coastalLife.ts` (1 `InstancedMesh` draw call: 6 flapping Aegean seagulls circling above the sea/roofline).
+  - `d192aa7`: Lowered upgrade costs (`heavy_head` `160→65`, `salvage_bonus` `380→150`, `sledgehammer` `680→260`, `jackhammer` `1450→580`), added bottom 1-click `.quick-shop-bar` with live progress fill & hotkeys `1–5` / `B`, numeric badge count + pulse on `Rıza's Hardware`, and active worker count in `.worker-chip`.
+  - **Before/After 50-Seed Bot Table (`160/380/680/1450` → `65/150/260/580`)**:
+    | Variant | Stuck | Med 25% | Med 50% | Med 100% | Min–Max 100% | Avg Scrap/Spent | Unused |
+    | --- | --- | --- | --- | --- | --- | --- | --- |
+    | `greedy` (before) | 0 | 54.5s | 81.8s | 147.5s | 113–173s | 11696/2670 | none |
+    | `greedy` (after) | 0 | 41.3s | 72.1s | 134.1s | 114–167s | 12222/1055 | none |
+    | `random` (before) | 0 | 158.7s | 200.3s | 273.5s | 219–312s | 5264/2670 | none |
+    | `random` (after) | 0 | 139.5s | 185.1s | 246.2s | 209–277s | 5516/1055 | none |
+    | `slow` (before) | 0 | 194.4s | 253.1s | 351.7s | 301–391s | 5263/2670 | none |
+    | `slow` (after) | 0 | 169.9s | 225.2s | 315.0s | 234–345s | 5520/1055 | none |
+    | `greedy ?workers=1` (5 crew, before) | 0 | 41.2s | 50.8s | 111.4s | 75–239s | 10072/2670 | none |
+    | `greedy ?workers=1` (5 crew, after) | 0 | 36.5s | 44.5s | 98.3s | 50–163s | 10274/1055 | none |
+  - **Verified**:
+    - `npm run typecheck`: PASS (`0` errors).
+    - `npm test`: PASS (`30/30` Vitest tests across 7 files).
+    - `npm run release:all`: `AUDIT PASS` on `web` (`critical_gz=2.26 MiB`), `itch` (`3.01 MiB` zip), and `crazygames` (`3.01 MiB` zip).
+    - Playwright E2E (`workers: 1`): `12/12` PASS (`0` console errors, `0` real warnings; desktop default `92.7k–100.5k` tris / `77–80` draws; desktop `?workers=1` `116.5k` tris / `105–106` draws; mobile `390×844` `86.6k` tris / `71` draws).
+    - Visually inspected: `m7-workers-day.png`, `m7-workers-patched.png`, `m5-dressed-35pct.png`, `m2-50pct.png`, `m2-mobile.png` (and `m5-dressed-mobile.png`).
+
 ## Next
 - Real-device `?perf` FPS check by Caner on his Mac (`60 fps` target) and phone (`30 fps` target) at `http://127.0.0.1:5173/?perf`, plus A/B playtest of `http://127.0.0.1:5173/?workers=1&perf`.
-- Push M6 & M7 local commits to GitHub once Caner confirms.
 - Live publishing (when Caner is ready): follow `docs/RELEASE.md` for Cloudflare Pages / Workers Static Assets (free, no card), itch.io ZIP, and CrazyGames ZIP.
 
 ## Known Problems
 - Headless Chromium FPS numbers are software-rendered (SwiftShader) and are not valid real-device benchmarks.
 - WebKit E2E and real-device performance (Mac and phone) have not been tested yet.
 - Audio playback is verified by code/API safety; human ear tuning of volumes/frequencies is needed during Caner's live playtest.
-- Cloudflare deploy and GitHub push are intentionally deferred (local `main` only).
+- Cloudflare deploy is intentionally deferred until Caner decides to publish.
 
 ## Decisions
 - Batch dressed GLB materials by shader kind using Blender corner vertex colors (`51 -> 30` primitives) to keep mobile draw calls cleanly under `80` (`67`) with identical colors and shaders.

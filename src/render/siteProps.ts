@@ -199,6 +199,7 @@ function buildStaticPropsGeo(
     { geo: new THREE.CylinderGeometry(0.18, 0.18, 0.08, 12), color: '#111827', pos: [mx - 0.36, slabY + 0.18, mz - 0.32], rot: [Math.PI * 0.5, 0, 0] },
     { geo: new THREE.BoxGeometry(0.055, 0.68, 0.055), color: '#475569', pos: [mx + 0.22, slabY + 0.56, mz - 0.22] },
     { geo: new THREE.BoxGeometry(0.055, 0.68, 0.055), color: '#475569', pos: [mx + 0.22, slabY + 0.56, mz + 0.22] },
+    { geo: new THREE.BoxGeometry(0.56, 0.05, 0.50), color: '#334155', pos: [mx + 0.0, slabY + 0.66, mz], rot: [0, 0, 0.55] },
     { geo: new THREE.BoxGeometry(0.28, 0.34, 0.32), color: '#ea580c', pos: [mx + 0.36, slabY + 0.52, mz] }
   );
 
@@ -299,8 +300,8 @@ export function createSiteProps(
 
   const drumGeo = buildMixerDrumGeo(greyMode);
   const drumPivot = new THREE.Group();
-  drumPivot.position.set(-3.15, slabY + 0.86, frontZ + 0.68);
-  drumPivot.rotation.set(0.18, 0.12, 0.62);
+  drumPivot.position.set(-3.1, slabY + 0.72, frontZ + 0.68);
+  drumPivot.rotation.set(0.14, 0.12, 0.58);
   const drumMesh = new THREE.Mesh(drumGeo, sharedMat);
   drumMesh.castShadow = !isMobile;
   drumPivot.add(drumMesh);

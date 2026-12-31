@@ -62,10 +62,11 @@ test('?workers=1 prototype: patrol, 3-strike penalties, night patch, and 1-hit 2
   await expect(page.locator('.worker-chip')).toBeVisible();
   await expect(page.locator('.worker-day-label')).toHaveText(/Day 1/);
 
-  // Open a small lower hole so worker 1 spawns out onto the slab.
+  // Open a mid-lower hole (rows 5..8) cleanly above floor-0 worker hitboxes (row <= 3.45)
+  // so no patrolling worker steps into a starter swing while gathering >= 75 scrap.
   const starterCells: Array<[number, number]> = [];
-  for (let r = 0; r <= 4; r += 1) {
-    for (let c = 11; c <= 17; c += 1) {
+  for (let r = 5; r <= 8; r += 1) {
+    for (let c = 10; c <= 20; c += 1) {
       starterCells.push([c, r]);
     }
   }
@@ -73,23 +74,13 @@ test('?workers=1 prototype: patrol, 3-strike penalties, night patch, and 1-hit 2
     const st = await page.evaluate(
       () => (window as DebugWindow).__PSV_DEBUG__?.getState() ?? null
     );
-    if (st && st.activeWorkerIds.length > 0 && st.scrap >= 40) break;
-    const pt = await page.evaluate(
-      ([c, r]) => {
-        const dbg = (window as DebugWindow).__PSV_DEBUG__;
-        if (!dbg) return null;
-        const cellPt = dbg.getWallScreenPoint(c!, r!);
-        const workerPt = dbg.getWorkerScreenPoint(1);
-        // Like a real player, skip clicking directly onto a worker (red ring) while opening the hole.
-        if (cellPt && workerPt && Math.hypot(cellPt.x - workerPt.x, cellPt.y - workerPt.y) < 95) {
-          return null;
-        }
-        return cellPt;
-      },
-      [col, row] as const
-    );
-    if (!pt) continue;
+    if (st && st.activeWorkerIds.length >= 2 && st.scrap >= 75) break;
     for (let k = 0; k < 4; k += 1) {
+      const pt = await page.evaluate(
+        ([c, r]) => (window as DebugWindow).__PSV_DEBUG__?.getWallScreenPoint(c!, r!) ?? null,
+        [col, row] as const
+      );
+      if (!pt) break;
       await page.mouse.click(pt.x, pt.y);
       const done = await page.evaluate(
         ([c, r]) => {
@@ -97,7 +88,7 @@ test('?workers=1 prototype: patrol, 3-strike penalties, night patch, and 1-hit 2
           dbg?.advanceCooldownForTest(80);
           if (!dbg) return true;
           const st2 = dbg.getState();
-          if (st2.activeWorkerIds.length > 0 && st2.scrap >= 40) return true;
+          if (st2.activeWorkerIds.length >= 2 && st2.scrap >= 75) return true;
           return !dbg.getAliveCells().some((cell) => cell.col === c && cell.row === r);
         },
         [col, row] as const
@@ -110,10 +101,29 @@ test('?workers=1 prototype: patrol, 3-strike penalties, night patch, and 1-hit 2
     const dbg = (window as DebugWindow).__PSV_DEBUG__;
     return (
       dbg !== undefined &&
-      dbg.getState().activeWorkerIds.length >= 1 &&
+      dbg.getState().activeWorkerIds.length >= 2 &&
       dbg.getWorkerScreenPoint(1) !== null
     );
   });
+
+  // Confirm clean Day 1 state with zero accidental strikes before intentional tests.
+  const preQuick = await page.evaluate(
+    () => (window as DebugWindow).__PSV_DEBUG__?.getState() ?? null
+  );
+  expect(preQuick!.strikesThisDay).toBe(0);
+  expect(preQuick!.dayNumber).toBe(1);
+
+  // Verify 1-click quick-buy bar buys Heavy Head without opening the shop drawer.
+  const quickHeavyBtn = page.locator('.quick-shop-bar [data-quick-id="heavy_head"]');
+  await expect(quickHeavyBtn).toBeVisible();
+  if (await quickHeavyBtn.isEnabled()) {
+    await quickHeavyBtn.click();
+    await expect(quickHeavyBtn).toHaveClass(/is-owned/);
+    await expect(page.locator('.shop-drawer')).toBeHidden();
+  }
+
+  // Wait one rAF so workersMesh syncs cleanly after quick-buy & advanceCooldownForTest.
+  await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => r())));
 
   // Hover worker 1 so red danger marker shows in screenshot.
   const wPt = await page.evaluate(

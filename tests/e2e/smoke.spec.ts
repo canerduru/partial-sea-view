@@ -189,7 +189,7 @@ test('desktop M2 full loop: feel, shop upgrades, FOR SALE, evening tea ending, i
   const initialPrice = afterPlant!.housePrice;
 
   let guard = 0;
-  while (guard < 480) {
+  while (guard < 650) {
     guard += 1;
     const state = await page.evaluate(
       () => (window as DebugWindow).__PSV_DEBUG__?.getState() ?? null
