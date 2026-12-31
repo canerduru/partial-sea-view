@@ -1,51 +1,53 @@
 # Partial Sea View — Status
 
 ## Done
-- **M0 (completed earlier, `578a56e`)**: Git repo, Vite/TS/Vitest/Playwright scaffold, pure 60 Hz sim, standalone/noop adapters, `?perf` overlay.
-- **M1 (grey blockout + breaking + collapse + Rapier debris + sea view %)**:
-  - Fixed M0 real-browser console issues: inline SVG favicon in `index.html` (eliminates `/favicon.ico` 404) and `THREE.PCFShadowMap` in `src/render/renderer.ts` (eliminates Three.js 0.188 deprecation warning).
-  - Installed `@dimforge/rapier3d-compat` (`^0.21.0`) and logged it in `docs/CREDITS.md`.
-  - Built headless Blender script `tools/blender/blockout.py` (`npm run assets`) exporting `public/assets/blockout.glb` (9,279 tris, 429.7 KB raw / 90.4 KB gzipped) with final object names (`HOTEL_facade`, `HOTEL_balconies`, `BALCONY_wall`, `BALCONY_shutter`, `BALCONY_plant`, `BEACH_sand`, `BEACH_props`, `SEA_plane`, `ISLANDS_mesh`, `GULET_hull`, `BOATS_distant`, `HAMMER_model`) and `ANCHOR_*` empties (`ANCHOR_camera`, `ANCHOR_camera_target`, `ANCHOR_wall_origin`, `ANCHOR_wall_extent`, `ANCHOR_hammer`, `ANCHOR_debris_floor`, `ANCHOR_gulet_path_01`, `ANCHOR_gulet_path_02`). Strictly grey, zero Blender warnings.
-  - Implemented pure TypeScript 32x20 breakable wall (`src/sim/wall.ts`), materials (`plaster_brick`, `bare_brick`, `concrete_slab`, `column`), 3 damage stages (`intact -> cracked -> gone`), seeded variants/jitter, 4-connected perimeter support flood-fill collapse, aim forgiveness, and weighted sea-view % (`0 -> 100%`).
-  - Updated `src/sim/sim.ts` and `src/sim/balance.ts` for fixed 60 Hz deterministic hits, cooldown, hammer swing progress, and gulet drift phase.
-  - Built unified mouse/touch `PointerEvent` input (`src/input/index.ts`).
-  - Built 5-variant low-poly masonry `InstancedMesh` wall renderer (`src/render/wallMesh.ts`, 12 tris/cell, analytical raycast).
-  - Built Rapier falling debris pool (`src/render/debris.ts`, desktop 150 / mobile 60, 3 grey `InstancedMesh`es, smooth interpolation, ballistic fallback if WASM fails).
-  - Built `src/render/renderer.ts` loading `./assets/blockout.glb`, camera-local hammer rig (`ANCHOR_hammer`), gulet path drift, mouse parallax, dynamic portrait/landscape FOV, and subtle aim ring.
-  - Built minimal M1 HTML/CSS HUD (`src/ui/hud.ts`, `src/ui/i18n.ts` en/tr) with Sea View % bar, first-hit hint, and 100% completion card (`Reset Wall`, touch target >= 44 px).
-  - **9 M1 logic bugs fixed & verified**:
-    1. High-Hz trigger swallowing fixed via `latchedTrigger` in `src/main.ts`; `blur`/`visibilitychange` clears held state in `src/input/index.ts`.
-    2. Hammer swing sequence corrected in `src/sim/sim.ts`: `windup -> impact -> recover -> idle` (damage applies on impact, not before).
-    3. Hammer aims and punches toward `(swingTargetCol, swingTargetRow)` in `src/render/renderer.ts`.
-    4. Gravity-aware overhang support collapse in `src/sim/wall.ts`: bucketed Dijkstra from bottom slab (`row 0`) and side shear walls (`col 0, cols-1`); ceiling (`row 19`) is no longer anchored; concrete/column overhangs further than brick/plaster.
-    5. Foreground occlusion (`BALCONY_wall`, `BALCONY_shutter`, `BALCONY_plant`) and open-hole raycast guard (`findHittableCell`) prevent breaking through foreground props or showing the reticle over open sea; `BALCONY_plant` shifted strictly left of the wall (`fx + rad * sx <= -0.72`).
-    6. One-way bow-first gulet sail from `ANCHOR_gulet_path_01` (`x=-22`) to `ANCHOR_gulet_path_02` (`x=74`) wrapping behind hotel wings (never sails backwards).
-    7. `ANCHOR_debris_floor` aligned to exact lower slab center (`z=-1.975`, half-depth `3.22`); sleeping debris shrinks after `2.5s` settle and recycles sleeping/shrinking chunks first.
-    8. HUD percentage shows `1%` as soon as `0 < seaViewPercent < 1` (never stuck at `0%` after first bricks fall).
-    9. `Reset Wall` clears `prevSnapshot`, `latchedTrigger`, and `accumulator` so zero 1-frame interpolation jumps occur.
-  - Verified:
-    - `npm run assets` exited 0 (`tris=9279`, `429.7 KB`, zero warnings).
+- **M0 (`578a56e`)**: Git repo, Vite/TS/Vitest/Playwright scaffold, pure 60 Hz sim, standalone/noop adapters, `?perf` overlay.
+- **M1 (`14dfe60`, `86e8b0e`, `605523b`)**: Full grey blockout (`blockout.glb`, 9,279 tris, zero Blender warnings), 32x20 breakable wall, gravity-aware support collapse, Rapier debris pool, foreground/hole raycast occlusion, 9 logic bugs resolved, and layout locked in `docs/LAYOUT.md`.
+- **M2 (feel, sound, economy, shop, surprises, endings, bots)**:
+  - **Layout locked**: `docs/LAYOUT.md` freezes camera, 32x20 grid, object names, and `ANCHOR_*` empties.
+  - **Economy & upgrades (`src/sim/economy.ts`, `src/sim/balance.ts`)**: scrap rewards (base + collapse chunk bonus + weak-spot bonus + copper pipe bonus), 4-tier `FOR SALE` house valuation (`$120k -> $520k`), Rıza's Hardware with strictly **3 tools** (`hammer`, `sledgehammer`, `jackhammer`) and **2 passives** (`heavy_head` +35% dmg, `salvage_bonus` +50% scrap & stronger weak spots).
+  - **Weak spots & contractor surprises (`src/sim/wall.ts`)**: pulsing frontier weak spot (`1.45x` base / `1.75x` upgraded) and 3 hidden surprises per wall (`2` styrofoam shatter pockets, `1` copper pipe scrap bonus).
+  - **Feel & visuals (`src/render/`)**: impact freeze frames (1–5 frames), damped spring camera kick (`Reduce Shake` disables it), pooled dust puffs & flying chips (`particles.ts`, 2 draw calls), procedural greyscale crack decals (`cracks.ts`, 1 draw call), 3 distinct grey tool silhouettes (hammer / heavy sledgehammer / pneumatic jackhammer), warm golden-amber evening light transition + Turkish tulip tea glass at 100%.
+  - **Procedural Web Audio (`src/audio/index.ts`)**: lazy-unlocked layered thud/crack/ring impacts, collapse rumble, surprise chimes, shop buy bell, rate-limited price tick, and evening major-7th chord with persistent mute toggle.
+  - **HUD & Endings (`src/ui/hud.ts`, `src/ui/i18n.ts`, `src/style.css`)**: opening one-liner (fades on first hit; no menu before play), `FOR SALE` card, scrap counter, collapsible Rıza's Hardware drawer (touch targets >= 44 px, affordable dot badge), `Mute` / `Reduce Shake` / `EN-TR` toggles, floating toasts, 100% evening choice (`Sell the house` / `Don't sell. Drink your tea.`), ending card with completion time, `"The whole hotel is still standing. Want the full game?"` interest button, and `Play Again`.
+  - **Verified**:
     - `npm run typecheck` passed (`tsc --noEmit`).
-    - `npm test` passed (`12/12` Vitest tests across `wall.test.ts` and `sim.test.ts`, including top-row gravity collapse, wind-up->impact order, cooldown gating, reset, and pure `src/sim/` boundary).
-    - `npm run build:web` passed in 202 ms: `index.html` 0.76 kB (0.45 kB gzip), `index-*.css` 2.35 kB (0.94 kB gzip), `index-*.js` 4,988.97 kB (1,836.79 kB gzip; `blockout.glb` 90.4 kB gzip).
-    - `npm run test:e2e` passed (`2/2` Playwright Chromium tests): desktop verified foreground plant occlusion (`totalHits === 0`), immediate `>= 1%` HUD update, gravity collapse (`totalCollapsedCells > 0`), `100%` completion card, clean `Reset Wall` back to `0%`, zero console errors/warnings; mobile `390x844` verified touch breaking and `>= 1%` HUD within budgets.
-    - Measured in headless Chromium: desktop `35,595–35,770` tris / `36–37` draw calls; mobile `32,890` tris / `34` draw calls.
-    - Visually inspected `m1-0pct.png`, `m1-25pct.png` (`26%` mid-collapse with 146/150 Rapier chunks falling onto exact slab), `m1-50pct.png` (`52%` cantilevered concrete beams), `m1-100pct.png` (bow-first gulet + `Reset Wall`), and `m1-mobile.png`.
+    - `npm test` passed (`15/15` Vitest tests across `wall`, `economy`, `sim`, and `bots` — 150 simulated runs, zero stuck states, zero unused upgrades).
+    - `npm run build:web` passed in 217 ms: `index.html` 0.76 kB (0.45 kB gzip), `index-*.css` 6.17 kB (1.84 kB gzip), `index-*.js` 5,028.12 kB (1,848.60 kB gzip; `blockout.glb` 90.4 kB gzip). Total gzipped download ~1.94 MB (target 5 MB).
+    - `npm run test:e2e` passed (`2/2` Playwright Chromium tests): desktop verified opening line fade, plant occlusion, Mute/Shake toggles, real pointer clicks, real Rıza's Hardware purchases, `FOR SALE` rising, weak spot/collapse toasts, `100%` evening + tea glass, `"Don't sell. Drink your tea."`, and `"Want the full game?"` interest flag (`54.5s`, zero console errors/warnings); mobile `390x844` verified touch breaking, scrap earning, >= 44 px shop toggle, and shop drawer (`3.5s`).
+    - Note on E2E: `window.__PSV_DEBUG__.advanceCooldownForTest()` advances only idle/swing/cooldown ticks between real pointer clicks so headless SwiftShader runs complete in ~1 minute without altering damage or economy rules.
+    - Measured in headless Chromium: desktop `38,643–38,834` tris / `41–44` draw calls (budget 350k / 150); mobile `<= 39k` tris / `<= 44` draw calls (budget 150k / 80).
+    - Visually inspected `m2-0pct.png`, `m2-25pct.png`, `m2-50pct.png` (sledgehammer + `Weak spot!` + `$260,000`), `m2-100pct.png` (evening sunset + tea glass + choice), `m2-ending.png` (`Tea time.` + interest recorded), and `m2-mobile.png`.
+
+### 50-Seed Bot Balance Table
+
+Before tuning (`CELL_HP 3/5/12/16`, `CELL_SCRAP 3/5/12/16`, costs `90/160/340/780`):
+| Bot | Runs | Stuck | Med 25% | Med 50% | Med 100% | Min–Max 100% | Avg Scrap | Unused |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| greedy | 50 | 0 | 26.8s | 40.8s | 72.2s | 58–82s | 15324/1370 | none |
+| random | 50 | 0 | 220.3s | 232.3s | 257.5s | 199–282s | 8921/1370 | none |
+| slow | 50 | 0 | 281.4s | 296.0s | 327.6s | 230–363s | 8944/1370 | none |
+
+After tuning pass 2 (`CELL_HP 3/5/13/18`, `CELL_SCRAP 2/3/8/10`, costs `160/380/680/1450`, `WEAK_SPOT 1.45x / 1.75x`):
+| Bot | Runs | Stuck | Med 25% | Med 50% | Med 100% | Min–Max 100% | Avg Scrap | Unused |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| greedy | 50 | 0 | 54.5s | 81.8s | 147.5s | 113–173s | 11696/2670 | none |
+| random | 50 | 0 | 158.7s | 200.3s | 273.5s | 219–312s | 5264/2670 | none |
+| slow | 50 | 0 | 194.4s | 253.1s | 351.7s | 301–391s | 5263/2670 | none |
 
 ## Next
-- Let Caner play M1 live at `http://127.0.0.1:5173/?perf` and approve the grey composition & breaking feel.
-- After OK: lock `docs/LAYOUT.md` (camera, wall grid, object names, anchors) and begin **M2** (feel, impact freeze/kick/dust, layered Web Audio sound, scrap economy, Rıza's Hardware shop, 3 tools, 2 passives, evening ending).
+- Let Caner play M2 live at `http://127.0.0.1:5173/?perf` and judge whether breaking feels fun across all 3 tools and ending choices.
+- After OK: begin **M3** (PostHog EU cookieless tracking, privacy choice, privacy page, `?debug=events`, `docs/ANALYTICS.md`).
 
 ## Known Problems
-- Headless Chromium FPS numbers are software-rendered (SwiftShader) and are not real-device benchmarks.
+- Headless Chromium FPS numbers are software-rendered (SwiftShader) and are not valid real-device benchmarks.
 - WebKit E2E and real-device performance (Mac and phone) have not been tested yet.
+- Audio playback is verified by code/API safety; human ear tuning of volumes/frequencies is needed during Caner's live playtest.
+- In M2 the gulet had already sailed past the opening in `m2-100pct.png` (it wraps cleanly behind the wings); optionally lock/spawn a fresh gulet pass when `ending_reached` fires during polish.
 - Cloudflare deploy is intentionally deferred per Caner's request.
-- In `m1-0pct.png`, the hammer hand/forearm blockout is intentionally crude grey primitives (replaced in M5).
 
 ## Decisions
-- Build M1 locally first; lock `docs/LAYOUT.md` only after Caner approves the grey scene.
-- Hotel silhouette follows `reference/target-look.png` (finished balconies with towels, ACs, awnings, all grey in M1).
-- `blockout.glb` exports `MAT_grey` single material and `ANCHOR_*` empties as single source of truth.
-- `ANCHOR_hammer` is converted from world space into Three.js camera-local space so parent-axis conversion in glTF cannot place it behind the camera.
-- Wall variants use crisp 12-tri tapered boxes (no diagonal front-quad warp) keeping total scene under 36k tris.
-- Debris pool runs strictly outside `src/sim/` (`src/render/debris.ts`) using `@dimforge/rapier3d-compat` with a fixed step matching `FIXED_DT`.
+- Keep all geometry strictly greyscale through M4 playtest (except warm golden-amber evening light + subtle tea glass accent at 100% and subtle amber weak-spot ring) until Caner approves fun and starts M5 Blender art.
+- Limit Rıza's Hardware strictly to 3 tools and 2 passives per `PROMPT.md`.
+- Incorporate 3 `@gognaa` ideas cleanly: frontier weak spots, collapse/tool power spikes, and 3 hidden contractor surprises (2 styrofoam pockets + 1 copper pipe).
+- All third-party dependencies remain logged in `docs/CREDITS.md`; zero external audio/texture files added in M2.

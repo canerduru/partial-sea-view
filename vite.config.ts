@@ -7,7 +7,7 @@ export default defineConfig({
     assetsDir: 'assets',
   },
   test: {
-    include: ['tests/sim/**/*.test.ts'],
+    include: ['tests/sim/**/*.test.ts', 'tests/bots/**/*.test.ts'],
     environment: 'node',
   },
 });
