@@ -1,0 +1,24 @@
+# Credits & Third-Party Licences
+
+Every third-party library or asset used in Partial Sea View must allow commercial use and be logged here.
+
+## Runtime Libraries
+
+| Name | Licence | Source | Notes |
+| --- | --- | --- | --- |
+| three | MIT | https://github.com/mrdoob/three.js | WebGL2 renderer and 3D scene graph |
+
+## Development & Test Tools
+
+| Name | Licence | Source | Notes |
+| --- | --- | --- | --- |
+| vite | MIT | https://github.com/vitejs/vite | Dev server and bundler |
+| typescript | Apache-2.0 | https://github.com/microsoft/TypeScript | Type checking |
+| @types/three | MIT | https://github.com/DefinitelyTyped/DefinitelyTyped | TypeScript definitions for three.js |
+| @types/node | MIT | https://github.com/DefinitelyTyped/DefinitelyTyped | TypeScript definitions for Node.js (tests and config) |
+| vitest | MIT | https://github.com/vitest-dev/vitest | Simulation unit tests |
+| @playwright/test | Apache-2.0 | https://github.com/microsoft/playwright | Browser end-to-end tests |
+
+## 3D Assets & Audio
+
+None yet (M0 uses procedural Three.js geometry only).
