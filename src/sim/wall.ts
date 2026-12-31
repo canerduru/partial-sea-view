@@ -1,9 +1,9 @@
 /**
  * Pure TypeScript breakable wall grid (32x20), damage stages,
- * 4-connected support flood-fill collapse, and sea-view % calculation.
+ * gravity-aware overhang support collapse, and sea-view % calculation.
  */
 
-import { CELL_HP, HAMMER, VIEW_WEIGHT, WALL_GRID } from './balance';
+import { CELL_HP, HAMMER, SUPPORT, VIEW_WEIGHT, WALL_GRID } from './balance';
 import type { SeededRng } from './rng';
 
 export type CellMaterial =
@@ -74,6 +74,16 @@ function cellIndex(cols: number, col: number, row: number): number {
 
 function inBounds(cols: number, rows: number, col: number, row: number): boolean {
   return col >= 0 && col < cols && row >= 0 && row < rows;
+}
+
+function isStructuralMaterial(material: CellMaterial): boolean {
+  return material === 'concrete_slab' || material === 'column';
+}
+
+function maxOverhangForMaterial(material: CellMaterial): number {
+  return isStructuralMaterial(material)
+    ? SUPPORT.structuralMaxOverhang
+    : SUPPORT.brickMaxOverhang;
 }
 
 function computeViewWeight(cols: number, rows: number, col: number, row: number): number {
@@ -186,11 +196,15 @@ export function recomputeWallStats(wall: WallState): void {
   }
 }
 
-function findNearestAliveCell(
+/**
+ * Returns the target cell if alive, or the nearest alive cell within maxRadius.
+ * Used by both sim and renderer so aiming agrees on masonry vs. empty sea.
+ */
+export function findHittableCell(
   wall: WallState,
   targetCol: number,
   targetRow: number,
-  maxRadius: number
+  maxRadius: number = HAMMER.aimForgiveRadiusCells
 ): WallCell | null {
   const direct = getCell(wall, targetCol, targetRow);
   if (direct && direct.stage !== 'gone') {
@@ -218,6 +232,14 @@ function findNearestAliveCell(
   return best;
 }
 
+/**
+ * Gravity-aware support propagation using bucketed Dijkstra minimizing overhang span:
+ * - Roots (span 0): bottom slab (row 0) and left/right hotel shear walls (col 0, cols-1).
+ *   Top row (rows-1) is NOT anchored so bricks cannot hang upside-down from the ceiling.
+ * - Upward (r+1): carries current span (compression travels straight up).
+ * - Sideways (c±1): increments span by 1, bounded by material overhang limit.
+ * - Downward (r-1): forbidden for brick/plaster; allowed only 1 structural cell from span 0.
+ */
 function collapseUnsupportedCells(
   wall: WallState,
   impactCol: number,
@@ -225,61 +247,96 @@ function collapseUnsupportedCells(
   events: WallEvent[]
 ): void {
   const { cols, rows, cells } = wall;
-  const supported = new Uint8Array(cells.length);
-  const queue: number[] = [];
+  const maxSpan = Math.max(SUPPORT.brickMaxOverhang, SUPPORT.structuralMaxOverhang);
+  const INF = 255;
+  const bestSpan = new Uint8Array(cells.length);
+  bestSpan.fill(INF);
 
-  // Seed flood-fill from all surviving outer perimeter cells.
+  const buckets: number[][] = Array.from({ length: maxSpan + 1 }, () => []);
+
+  function enqueue(idx: number, span: number): void {
+    if (span > maxSpan || span >= (bestSpan[idx] ?? INF)) {
+      return;
+    }
+    bestSpan[idx] = span;
+    buckets[span]!.push(idx);
+  }
+
   for (let row = 0; row < rows; row += 1) {
     for (let col = 0; col < cols; col += 1) {
-      const isEdge = row === 0 || row === rows - 1 || col === 0 || col === cols - 1;
-      if (!isEdge) {
+      const isRoot = row === 0 || col === 0 || col === cols - 1;
+      if (!isRoot) {
         continue;
       }
       const idx = cellIndex(cols, col, row);
       const cell = cells[idx];
       if (cell && cell.stage !== 'gone') {
-        supported[idx] = 1;
-        queue.push(idx);
+        enqueue(idx, 0);
       }
     }
   }
 
-  let head = 0;
-  const dirs = [
-    [1, 0],
-    [-1, 0],
-    [0, 1],
-    [0, -1],
-  ] as const;
+  for (let span = 0; span <= maxSpan; span += 1) {
+    const queue = buckets[span]!;
+    for (let q = 0; q < queue.length; q += 1) {
+      const idx = queue[q]!;
+      if (bestSpan[idx] !== span) {
+        continue;
+      }
+      const cell = cells[idx];
+      if (!cell) {
+        continue;
+      }
 
-  while (head < queue.length) {
-    const idx = queue[head]!;
-    head += 1;
-    const cell = cells[idx];
-    if (!cell) {
-      continue;
-    }
-    for (const [dc, dr] of dirs) {
-      const nc = cell.col + dc;
-      const nr = cell.row + dr;
-      if (!inBounds(cols, rows, nc, nr)) {
-        continue;
+      // Upward compression support.
+      if (cell.row + 1 < rows) {
+        const nIdx = cellIndex(cols, cell.col, cell.row + 1);
+        const neighbor = cells[nIdx];
+        if (
+          neighbor &&
+          neighbor.stage !== 'gone' &&
+          span <= maxOverhangForMaterial(neighbor.material)
+        ) {
+          enqueue(nIdx, span);
+        }
       }
-      const nIdx = cellIndex(cols, nc, nr);
-      if (supported[nIdx] === 1) {
-        continue;
+
+      // Sideways overhang support.
+      for (const dc of [-1, 1] as const) {
+        const nc = cell.col + dc;
+        if (nc < 0 || nc >= cols) {
+          continue;
+        }
+        const nIdx = cellIndex(cols, nc, cell.row);
+        const neighbor = cells[nIdx];
+        const nextSpan = span + 1;
+        if (
+          neighbor &&
+          neighbor.stage !== 'gone' &&
+          nextSpan <= maxOverhangForMaterial(neighbor.material)
+        ) {
+          enqueue(nIdx, nextSpan);
+        }
       }
-      const neighbor = cells[nIdx];
-      if (neighbor && neighbor.stage !== 'gone') {
-        supported[nIdx] = 1;
-        queue.push(nIdx);
+
+      // Limited structural hang-down (never hangs brick chains upside-down).
+      if (span === 0 && SUPPORT.structuralMaxHangDown > 0 && cell.row - 1 >= 0) {
+        const nIdx = cellIndex(cols, cell.col, cell.row - 1);
+        const neighbor = cells[nIdx];
+        if (
+          neighbor &&
+          neighbor.stage !== 'gone' &&
+          isStructuralMaterial(neighbor.material)
+        ) {
+          enqueue(nIdx, maxOverhangForMaterial(neighbor.material));
+        }
       }
     }
   }
 
   const collapsedIndices: number[] = [];
   for (const cell of cells) {
-    if (cell.stage !== 'gone' && supported[cell.index] === 0) {
+    if (cell.stage !== 'gone' && (bestSpan[cell.index] ?? INF) === INF) {
       cell.hp = 0;
       cell.stage = 'gone';
       collapsedIndices.push(cell.index);
@@ -315,7 +372,7 @@ export function hitWallAt(
   splashDamage: number = HAMMER.splashDamage
 ): WallEvent[] {
   const events: WallEvent[] = [];
-  const center = findNearestAliveCell(
+  const center = findHittableCell(
     wall,
     targetCol,
     targetRow,

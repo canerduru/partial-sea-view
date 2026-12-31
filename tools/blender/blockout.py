@@ -397,22 +397,23 @@ for i in range(16):
 shutter.to_object("BALCONY_shutter")
 
 plant = MeshBuilder()
-pot_xf = CM @ Matrix.Translation((-0.86, -0.80, -1.62)) @ Euler((math.radians(90), 0.0, 0.0)).to_matrix().to_4x4()
-plant.add_cone((0.0, 0.0, 0.0), 0.095, 0.145, 0.21, segments=12, matrix=pot_xf)
-# Simplified bougainvillea canopy blobs framing the bottom-left corner.
+pot_xf = CM @ Matrix.Translation((-1.02, -0.88, -1.62)) @ Euler((math.radians(90), 0.0, 0.0)).to_matrix().to_4x4()
+plant.add_cone((0.0, 0.0, 0.0), 0.09, 0.135, 0.19, segments=12, matrix=pot_xf)
+# Simplified bougainvillea canopy blobs framing the bottom-left corner
+# strictly left of the breakable wall (fx + rad * sx <= -0.72 at z = -1.60).
 foliage_offsets = (
-    (-0.86, -0.58, -1.60, 0.14, (1.1, 0.9, 0.9)),
-    (-0.98, -0.45, -1.58, 0.15, (1.2, 1.0, 0.85)),
-    (-0.70, -0.50, -1.60, 0.13, (1.1, 0.95, 0.85)),
-    (-0.56, -0.56, -1.62, 0.12, (1.2, 0.85, 0.85)),
-    (-0.80, -0.34, -1.58, 0.13, (1.0, 1.0, 0.8)),
-    (-0.63, -0.38, -1.59, 0.12, (1.1, 0.9, 0.85)),
-    (-0.46, -0.66, -1.63, 0.11, (1.2, 0.8, 0.8)),
-    (-1.02, -0.62, -1.60, 0.13, (1.0, 1.0, 0.85)),
-    (-0.90, -0.24, -1.57, 0.10, (1.0, 0.9, 0.8)),
-    (-0.74, -0.68, -1.60, 0.12, (1.1, 0.85, 0.85)),
-    (-0.52, -0.48, -1.61, 0.09, (1.0, 0.9, 0.8)),
-    (-0.92, -0.72, -1.60, 0.11, (1.0, 0.8, 0.8)),
+    (-1.00, -0.70, -1.60, 0.115, (1.1, 0.9, 0.9)),
+    (-1.12, -0.57, -1.58, 0.115, (1.2, 1.0, 0.85)),
+    (-0.92, -0.60, -1.60, 0.105, (1.1, 0.95, 0.85)),
+    (-0.84, -0.68, -1.62, 0.095, (1.2, 0.85, 0.85)),
+    (-1.00, -0.45, -1.58, 0.105, (1.0, 1.0, 0.8)),
+    (-0.88, -0.48, -1.59, 0.098, (1.1, 0.9, 0.85)),
+    (-0.82, -0.78, -1.63, 0.080, (1.2, 0.8, 0.8)),
+    (-1.16, -0.74, -1.60, 0.105, (1.0, 1.0, 0.85)),
+    (-1.06, -0.34, -1.57, 0.085, (1.0, 0.9, 0.8)),
+    (-0.94, -0.80, -1.60, 0.100, (1.1, 0.85, 0.85)),
+    (-0.86, -0.58, -1.61, 0.075, (1.0, 0.9, 0.8)),
+    (-1.08, -0.84, -1.60, 0.092, (1.0, 0.8, 0.8)),
 )
 for fx, fy, fz, rad, sc in foliage_offsets:
     plant.add_icosphere((fx, fy, fz), rad, subdivisions=1, scale=sc, matrix=CM)
@@ -511,7 +512,7 @@ gulet.add_tri((7.55, 0.0, 2.85), (3.05, 0.0, 9.0), (4.75, -0.15, 2.30))
 gulet_obj = gulet.to_object("GULET_hull")
 gulet_obj.location = (24.0, 58.0, -0.62)
 gulet_obj.scale = (1.32, 1.32, 1.32)
-gulet_obj.rotation_euler = (math.radians(4.0), 0.0, math.radians(-16.0))
+gulet_obj.rotation_euler = (math.radians(4.0), 0.0, math.radians(-8.0))
 
 distant = MeshBuilder()
 for dx, dy, ds in ((95.0, 330.0, 3.2), (210.0, 520.0, 3.4), (16.0, 620.0, 3.4)):
@@ -552,9 +553,9 @@ anchor_cam = add_empty("ANCHOR_camera", CM)
 add_empty("ANCHOR_camera_target", Matrix.Translation(CT))
 add_empty("ANCHOR_wall_origin", Matrix.Translation((WALL_X0, WALL_Y, WALL_Z0)))
 add_empty("ANCHOR_wall_extent", Matrix.Translation((WALL_X1, WALL_Y, WALL_Z1)))
-add_empty("ANCHOR_debris_floor", Matrix.Translation((1.6, 0.5, WALL_Z0)))
-add_empty("ANCHOR_gulet_path_01", Matrix.Translation((10.0, 58.0, -0.62)))
-add_empty("ANCHOR_gulet_path_02", Matrix.Translation((36.0, 58.0, -0.62)))
+add_empty("ANCHOR_debris_floor", Matrix.Translation((1.6, 1.975, WALL_Z0)))
+add_empty("ANCHOR_gulet_path_01", Matrix.Translation((-22.0, 58.0, -0.62)))
+add_empty("ANCHOR_gulet_path_02", Matrix.Translation((74.0, 58.0, -0.62)))
 
 hammer_local_xf = (
     Matrix.Translation((0.74, -0.52, -1.62))

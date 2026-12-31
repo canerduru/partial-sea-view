@@ -1,6 +1,6 @@
 /**
  * Central tuning constants for Partial Sea View.
- * All simulation, physics pool, camera, and budget numbers live here.
+ * All simulation, support physics, debris pool, camera, and budget numbers live here.
  */
 
 export const FIXED_DT = 1 / 60;
@@ -44,6 +44,12 @@ export const CELL_HP = {
   column: 4,
 } as const;
 
+export const SUPPORT = {
+  brickMaxOverhang: 3,
+  structuralMaxOverhang: 5,
+  structuralMaxHangDown: 1,
+} as const;
+
 export const VIEW_WEIGHT = {
   center: 1.5,
   mid: 1.0,
@@ -53,21 +59,24 @@ export const VIEW_WEIGHT = {
 export const HAMMER = {
   damage: 1,
   cooldownSeconds: 0.22,
-  swingDurationSeconds: 0.24,
+  windupSeconds: 0.07,
+  followThroughSeconds: 0.16,
   splashRadiusCells: 1.55,
   splashDamage: 0.65,
-  aimForgiveRadiusCells: 1.6,
+  aimForgiveRadiusCells: 0.85,
 } as const;
 
 export const DEBRIS_POOL = {
   desktop: 150,
   mobile: 60,
-  maxAgeSeconds: 5.5,
-  shrinkDurationSeconds: 0.8,
+  sleepSettleSeconds: 2.5,
+  maxAgeSeconds: 16.0,
+  shrinkDurationSeconds: 0.9,
   chunksPerDirectHit: 2,
   chunksPerCollapse: 1,
   sleepLinearThreshold: 0.08,
   floorThickness: 0.24,
+  floorHalfDepth: 3.22,
 } as const;
 
 export const CAMERA_PARALLAX = {
@@ -80,7 +89,8 @@ export const CAMERA_PARALLAX = {
 } as const;
 
 export const GULET_DRIFT = {
-  cycleSeconds: 90,
+  cycleSeconds: 70,
+  initialPhase: 0.48,
   bobAmplitude: 0.12,
   bobSpeed: 0.9,
 } as const;

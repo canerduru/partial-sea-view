@@ -1,5 +1,6 @@
 /**
  * Unified mouse and touch input handler producing one "aim + use" action.
+ * Clears held state on window blur or tab visibility loss.
  * No WASD, no pointer lock.
  */
 
@@ -33,6 +34,18 @@ export function createInputController(canvas: HTMLCanvasElement): InputControlle
     ndcY = -(((event.clientY - rect.top) / rect.height) * 2 - 1);
     pointerInside = true;
   }
+
+  const clearHold = (): void => {
+    holding = false;
+    queuedTrigger = false;
+    activePointerId = null;
+  };
+
+  const onVisibilityChange = (): void => {
+    if (document.hidden) {
+      clearHold();
+    }
+  };
 
   const onPointerMove = (event: PointerEvent): void => {
     updateNdc(event);
@@ -75,6 +88,8 @@ export function createInputController(canvas: HTMLCanvasElement): InputControlle
   canvas.addEventListener('pointerup', releasePointer, { passive: true });
   canvas.addEventListener('pointercancel', releasePointer, { passive: true });
   canvas.addEventListener('pointerleave', onPointerLeave, { passive: true });
+  window.addEventListener('blur', clearHold);
+  document.addEventListener('visibilitychange', onVisibilityChange);
 
   function consumeFrameInput(): FrameInput {
     const triggerHit = queuedTrigger;
@@ -94,6 +109,8 @@ export function createInputController(canvas: HTMLCanvasElement): InputControlle
     canvas.removeEventListener('pointerup', releasePointer);
     canvas.removeEventListener('pointercancel', releasePointer);
     canvas.removeEventListener('pointerleave', onPointerLeave);
+    window.removeEventListener('blur', clearHold);
+    document.removeEventListener('visibilitychange', onVisibilityChange);
   }
 
   return { consumeFrameInput, dispose };

@@ -12,8 +12,8 @@ import {
   GULET_DRIFT,
   PIXEL_RATIO_CAP,
 } from '../sim/balance';
-import type { SimEvent, SimRenderSnapshot, SimState } from '../sim/sim';
-import type { WallState } from '../sim/wall';
+import type { SimEvent, SimRenderSnapshot } from '../sim/sim';
+import { findHittableCell, type WallEvent, type WallState } from '../sim/wall';
 import { createDebrisPool, type DebrisController } from './debris';
 import { createWallMesh, type WallMeshController } from './wallMesh';
 
@@ -36,7 +36,7 @@ export interface AimTarget {
 
 export interface GameRenderer {
   resize(width: number, height: number): void;
-  raycastWall(ndcX: number, ndcY: number): AimTarget | null;
+  raycastWall(ndcX: number, ndcY: number, wall: WallState): AimTarget | null;
   setAimMarker(target: AimTarget | null): void;
   applySimEvents(wall: WallState, events: SimEvent[]): void;
   syncWall(wall: WallState): void;
@@ -143,9 +143,17 @@ export async function createSceneRenderer(
     HAMMER_model: '#828282',
   };
 
+  const foregroundOccluders: THREE.Object3D[] = [];
   root.traverse((node) => {
     if (!(node instanceof THREE.Mesh)) {
       return;
+    }
+    if (
+      node.name === 'BALCONY_wall' ||
+      node.name === 'BALCONY_shutter' ||
+      node.name === 'BALCONY_plant'
+    ) {
+      foregroundOccluders.push(node);
     }
     const shade = GREY_SHADE_BY_NAME[node.name] ?? '#9e9e9e';
     const mat = new THREE.MeshStandardMaterial({
@@ -293,16 +301,36 @@ export async function createSceneRenderer(
     camera.updateProjectionMatrix();
   }
 
-  function raycastWall(ndcX: number, ndcY: number): AimTarget | null {
+  function raycastWall(
+    ndcX: number,
+    ndcY: number,
+    wall: WallState
+  ): AimTarget | null {
     ndcVec.set(ndcX, ndcY);
     raycaster.setFromCamera(ndcVec, camera);
     const hit = wallMesh.raycastWall(raycaster);
     if (!hit) {
       return null;
     }
+
+    // Block hits occluded by foreground balcony props (plant, shutter, parapet).
+    const wallDist = camera.position.distanceTo(hit.worldPoint);
+    if (foregroundOccluders.length > 0) {
+      const occluderHits = raycaster.intersectObjects(foregroundOccluders, false);
+      if (occluderHits.length > 0 && occluderHits[0]!.distance < wallDist - 0.05) {
+        return null;
+      }
+    }
+
+    // Hide reticle and ignore empty sea openings beyond forgiveness radius.
+    const hittable = findHittableCell(wall, hit.col, hit.row);
+    if (!hittable) {
+      return null;
+    }
+
     return {
-      col: hit.col,
-      row: hit.row,
+      col: hittable.col,
+      row: hittable.row,
       worldPoint: hit.worldPoint,
     };
   }
@@ -321,9 +349,22 @@ export async function createSceneRenderer(
     if (events.length === 0) {
       return;
     }
-    wallMesh.applyEvents(wall, events);
-
+    const wallEvents: WallEvent[] = [];
     for (const ev of events) {
+      if (
+        ev.type === 'cell_damaged' ||
+        ev.type === 'cell_broken' ||
+        ev.type === 'chunk_collapsed'
+      ) {
+        wallEvents.push(ev);
+      }
+    }
+    if (wallEvents.length === 0) {
+      return;
+    }
+    wallMesh.applyEvents(wall, wallEvents);
+
+    for (const ev of wallEvents) {
       if (ev.type === 'cell_broken') {
         const cellPos = wallMesh.getCellWorldCenter(ev.col, ev.row);
         const impactPos = wallMesh.getCellWorldCenter(ev.impactCol, ev.impactRow);
@@ -376,42 +417,43 @@ export async function createSceneRenderer(
     alpha: number
   ): RenderStats {
     const t = Math.max(0, Math.min(1, alpha));
-    const swingProgress = lerp(prev.swingProgress, curr.swingProgress, t);
+    const elapsed = lerp(prev.elapsedSeconds, curr.elapsedSeconds, t);
 
-    // Animate hammer swing: crisp wind-up -> strike -> return.
-    if (swingProgress > 0.001) {
-      const p = 1 - swingProgress; // 0 at hit start -> 1 at rest
-      let pitch = 0;
-      let yaw = 0;
-      let pushZ = 0;
-      if (p < 0.25) {
-        const u = p / 0.25;
-        pitch = 0.42 * u;
-        yaw = -0.18 * u;
-        pushZ = 0.14 * u;
-      } else if (p < 0.52) {
-        const u = (p - 0.25) / 0.27;
-        pitch = lerp(0.42, -0.78, u * u);
-        yaw = lerp(-0.18, 0.26, u);
-        pushZ = lerp(0.14, -0.34, u);
-      } else {
-        const u = (p - 0.52) / 0.48;
-        const ease = 1 - (1 - u) * (1 - u);
-        pitch = lerp(-0.78, 0, ease);
-        yaw = lerp(0.26, 0, ease);
-        pushZ = lerp(-0.34, 0, ease);
-      }
-      swingEuler.set(pitch, yaw, 0);
+    // Animate hammer toward swingTargetCol/Row: windup -> impact -> recover -> idle.
+    const tx = ((curr.swingTargetCol + 0.5) / initialWall.cols) * 2 - 1;
+    const ty = ((curr.swingTargetRow + 0.5) / initialWall.rows) * 2 - 1;
+
+    if (curr.swingPhase === 'windup') {
+      const u =
+        prev.swingPhase === 'windup'
+          ? lerp(prev.swingTimer, curr.swingTimer, t)
+          : curr.swingTimer;
+      const ease = u * u;
+      swingEuler.set(0.46 * ease, -tx * 0.24 * ease, -0.08 * ease);
       swingQuat.setFromEuler(swingEuler);
       hammerRig.quaternion.copy(hammerRestQuat).multiply(swingQuat);
       hammerRig.position.set(
-        hammerRestPos.x,
-        hammerRestPos.y - pitch * 0.08,
-        hammerRestPos.z + pushZ
+        hammerRestPos.x + tx * 0.14 * ease,
+        hammerRestPos.y + (0.06 + ty * 0.08) * ease,
+        hammerRestPos.z + 0.16 * ease
+      );
+    } else if (curr.swingPhase === 'recover') {
+      const u =
+        prev.swingPhase === 'recover'
+          ? lerp(prev.swingTimer, curr.swingTimer, t)
+          : curr.swingTimer;
+      const easeOut = 1 - (1 - u) * (1 - u);
+      const inv = 1 - easeOut;
+      swingEuler.set(-0.82 * inv, tx * 0.34 * inv, 0.08 * inv);
+      swingQuat.setFromEuler(swingEuler);
+      hammerRig.quaternion.copy(hammerRestQuat).multiply(swingQuat);
+      hammerRig.position.set(
+        hammerRestPos.x + tx * 0.44 * inv,
+        hammerRestPos.y + ty * 0.28 * inv,
+        hammerRestPos.z - 0.44 * inv
       );
     } else {
       // Subtle breathing idle sway.
-      const elapsed = lerp(prev.elapsedSeconds, curr.elapsedSeconds, t);
       hammerRig.position.set(
         hammerRestPos.x,
         hammerRestPos.y + Math.sin(elapsed * 2.1) * 0.012,
@@ -420,11 +462,12 @@ export async function createSceneRenderer(
       hammerRig.quaternion.copy(hammerRestQuat);
     }
 
-    // Drift gulet smoothly between ANCHOR_gulet_path_01 and ANCHOR_gulet_path_02.
-    const guletPhase = lerp(prev.guletPhase, curr.guletPhase, t);
-    const driftT = 0.5 + 0.5 * Math.sin(guletPhase * Math.PI * 2);
-    const elapsed = lerp(prev.elapsedSeconds, curr.elapsedSeconds, t);
-    guletPos.lerpVectors(guletStart, guletEnd, driftT);
+    // One-way bow-first gulet sail across the horizon (wraps behind hotel wings).
+    const wrapped = curr.guletPhase < prev.guletPhase;
+    const guletPhase = wrapped
+      ? curr.guletPhase
+      : lerp(prev.guletPhase, curr.guletPhase, t);
+    guletPos.lerpVectors(guletStart, guletEnd, guletPhase);
     guletPos.y += Math.sin(elapsed * GULET_DRIFT.bobSpeed) * GULET_DRIFT.bobAmplitude;
     guletObj.position.copy(guletPos);
 

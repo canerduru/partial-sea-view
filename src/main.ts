@@ -24,6 +24,7 @@ interface DebugStateSummary {
   totalCells: number;
   totalHits: number;
   totalCollapsedCells: number;
+  swingPhase: string;
   cols: number;
   rows: number;
 }
@@ -71,8 +72,17 @@ async function start(): Promise<void> {
   let lastStats: RenderStats | null = null;
   let renderer: Awaited<ReturnType<typeof createSceneRenderer>> | null = null;
 
+  let prevSnapshot = snapshotSimForRender(sim.state);
+  let latchedTrigger = false;
+  let accumulator = 0;
+  let lastTime = performance.now();
+  let rafId = 0;
+
   const hud = createHud(hudRoot, text, () => {
     resetSim(sim);
+    prevSnapshot = snapshotSimForRender(sim.state);
+    latchedTrigger = false;
+    accumulator = 0;
     renderer?.syncWall(sim.state.wall);
     renderer?.resetDebris();
     hud.update(sim.state.wall.seaViewPercent, sim.state.totalHits);
@@ -90,6 +100,7 @@ async function start(): Promise<void> {
       totalCells: sim.state.wall.totalCells,
       totalHits: sim.state.totalHits,
       totalCollapsedCells: sim.state.totalCollapsedCells,
+      swingPhase: sim.state.swingPhase,
       cols: sim.state.wall.cols,
       rows: sim.state.wall.rows,
     }),
@@ -125,10 +136,9 @@ async function start(): Promise<void> {
     rapier: true,
   });
 
-  let prevSnapshot = snapshotSimForRender(sim.state);
-  let accumulator = 0;
-  let lastTime = performance.now();
-  let rafId = 0;
+  lastTime = performance.now();
+  accumulator = 0;
+  prevSnapshot = snapshotSimForRender(sim.state);
 
   const frame = (now: number): void => {
     if (!renderer) {
@@ -140,6 +150,10 @@ async function start(): Promise<void> {
     const clampedDt = Math.min(rawDt, MAX_FRAME_DT);
 
     const frameInput = input.consumeFrameInput();
+    if (frameInput.triggerHit) {
+      latchedTrigger = true;
+    }
+
     renderer.updateParallax(
       frameInput.pointerInside ? frameInput.ndcX : 0,
       frameInput.pointerInside ? frameInput.ndcY : 0,
@@ -147,11 +161,9 @@ async function start(): Promise<void> {
     );
 
     const aimTarget = frameInput.pointerInside
-      ? renderer.raycastWall(frameInput.ndcX, frameInput.ndcY)
+      ? renderer.raycastWall(frameInput.ndcX, frameInput.ndcY, sim.state.wall)
       : null;
     renderer.setAimMarker(aimTarget);
-
-    let pendingTrigger = frameInput.triggerHit;
 
     accumulator += clampedDt;
     while (accumulator >= FIXED_DT) {
@@ -159,10 +171,10 @@ async function start(): Promise<void> {
       const events = stepSim(sim, {
         aimCol: aimTarget ? aimTarget.col : null,
         aimRow: aimTarget ? aimTarget.row : null,
-        triggerHit: pendingTrigger,
+        triggerHit: latchedTrigger,
         holding: frameInput.holding,
       });
-      pendingTrigger = false;
+      latchedTrigger = false;
 
       if (events.length > 0) {
         renderer.applySimEvents(sim.state.wall, events);

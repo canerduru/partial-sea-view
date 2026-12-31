@@ -2,12 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { createRng } from '../../src/sim/rng';
 import {
   createWall,
+  findHittableCell,
   forceBreakAllCells,
   getCell,
   hitWallAt,
 } from '../../src/sim/wall';
 
-describe('wall (M1)', () => {
+describe('wall (M1 logic fixes)', () => {
   it('initializes 32x20 (640 cells) at 0% sea view deterministically', () => {
     const a = createWall(createRng(11));
     const b = createWall(createRng(11));
@@ -22,7 +23,6 @@ describe('wall (M1)', () => {
 
   it('degrades plaster_brick from intact to cracked to gone', () => {
     const wall = createWall(createRng(11));
-    // Find a plaster_brick cell safely away from edges.
     const target = wall.cells.find(
       (c) =>
         c.material === 'plaster_brick' &&
@@ -46,33 +46,61 @@ describe('wall (M1)', () => {
     expect(wall.seaViewPercent).toBeGreaterThan(0);
   });
 
-  it('collapses unsupported interior chunks via flood-fill when cut free', () => {
-    const wall = createWall(createRng(7));
-    // Cut a closed rectangular ring around cells col [11..13], row [10..12].
-    const ring: Array<[number, number]> = [];
-    for (let c = 10; c <= 14; c += 1) {
-      ring.push([c, 9], [c, 13]);
+  it('drops top-row bricks instead of hanging them upside-down from the ceiling', () => {
+    const wall = createWall(createRng(11));
+    // Cut row 18 across cols 10..22 and vertical side cuts at row 19 cols 10 and 22.
+    // The middle top-row bricks (cols 11..21, row 19) have NO support below and are
+    // further than overhang limit from side walls -> must collapse!
+    let collapsed = 0;
+    for (let c = 10; c <= 22; c += 1) {
+      const evs = hitWallAt(wall, c, 18, 20, 0, 0);
+      for (const ev of evs) {
+        if (ev.type === 'chunk_collapsed') collapsed += ev.count;
+      }
     }
-    for (let r = 10; r <= 12; r += 1) {
-      ring.push([10, r], [14, r]);
+    for (const c of [10, 22]) {
+      const evs = hitWallAt(wall, c, 19, 20, 0, 0);
+      for (const ev of evs) {
+        if (ev.type === 'chunk_collapsed') collapsed += ev.count;
+      }
     }
 
+    expect(collapsed).toBeGreaterThan(0);
+    // Center top-row cell must have fallen under gravity.
+    expect(getCell(wall, 16, 19)?.stage).toBe('gone');
+  });
+
+  it('collapses overhanging chunks when undermined from below and sides', () => {
+    const wall = createWall(createRng(7));
     let collapsedTotal = 0;
-    for (const [c, r] of ring) {
-      const evs = hitWallAt(wall, c, r, 10, 0, 0);
+    for (let c = 10; c <= 20; c += 1) {
+      const evs = hitWallAt(wall, c, 1, 20, 0, 0);
       for (const ev of evs) {
-        if (ev.type === 'chunk_collapsed') {
-          collapsedTotal += ev.count;
+        if (ev.type === 'chunk_collapsed') collapsedTotal += ev.count;
+      }
+    }
+    for (let r = 0; r <= 19; r += 1) {
+      for (const c of [10, 20]) {
+        const evs = hitWallAt(wall, c, r, 20, 0, 0);
+        for (const ev of evs) {
+          if (ev.type === 'chunk_collapsed') collapsedTotal += ev.count;
         }
       }
     }
 
-    expect(collapsedTotal).toBe(9);
-    for (let r = 10; r <= 12; r += 1) {
-      for (let c = 11; c <= 13; c += 1) {
-        expect(getCell(wall, c, r)?.stage).toBe('gone');
+    expect(collapsedTotal).toBeGreaterThan(20);
+    expect(getCell(wall, 15, 10)?.stage).toBe('gone');
+  });
+
+  it('returns null from findHittableCell inside an open hole beyond forgiveness radius', () => {
+    const wall = createWall(createRng(11));
+    for (let r = 8; r <= 12; r += 1) {
+      for (let c = 12; c <= 16; c += 1) {
+        hitWallAt(wall, c, r, 20, 0, 0);
       }
     }
+    expect(findHittableCell(wall, 14, 10)).toBeNull();
+    expect(findHittableCell(wall, 10, 10)).not.toBeNull();
   });
 
   it('reaches exact 100% sea view when all cells are broken', () => {

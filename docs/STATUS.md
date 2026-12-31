@@ -13,14 +13,24 @@
   - Built Rapier falling debris pool (`src/render/debris.ts`, desktop 150 / mobile 60, 3 grey `InstancedMesh`es, smooth interpolation, ballistic fallback if WASM fails).
   - Built `src/render/renderer.ts` loading `./assets/blockout.glb`, camera-local hammer rig (`ANCHOR_hammer`), gulet path drift, mouse parallax, dynamic portrait/landscape FOV, and subtle aim ring.
   - Built minimal M1 HTML/CSS HUD (`src/ui/hud.ts`, `src/ui/i18n.ts` en/tr) with Sea View % bar, first-hit hint, and 100% completion card (`Reset Wall`, touch target >= 44 px).
+  - **9 M1 logic bugs fixed & verified**:
+    1. High-Hz trigger swallowing fixed via `latchedTrigger` in `src/main.ts`; `blur`/`visibilitychange` clears held state in `src/input/index.ts`.
+    2. Hammer swing sequence corrected in `src/sim/sim.ts`: `windup -> impact -> recover -> idle` (damage applies on impact, not before).
+    3. Hammer aims and punches toward `(swingTargetCol, swingTargetRow)` in `src/render/renderer.ts`.
+    4. Gravity-aware overhang support collapse in `src/sim/wall.ts`: bucketed Dijkstra from bottom slab (`row 0`) and side shear walls (`col 0, cols-1`); ceiling (`row 19`) is no longer anchored; concrete/column overhangs further than brick/plaster.
+    5. Foreground occlusion (`BALCONY_wall`, `BALCONY_shutter`, `BALCONY_plant`) and open-hole raycast guard (`findHittableCell`) prevent breaking through foreground props or showing the reticle over open sea; `BALCONY_plant` shifted strictly left of the wall (`fx + rad * sx <= -0.72`).
+    6. One-way bow-first gulet sail from `ANCHOR_gulet_path_01` (`x=-22`) to `ANCHOR_gulet_path_02` (`x=74`) wrapping behind hotel wings (never sails backwards).
+    7. `ANCHOR_debris_floor` aligned to exact lower slab center (`z=-1.975`, half-depth `3.22`); sleeping debris shrinks after `2.5s` settle and recycles sleeping/shrinking chunks first.
+    8. HUD percentage shows `1%` as soon as `0 < seaViewPercent < 1` (never stuck at `0%` after first bricks fall).
+    9. `Reset Wall` clears `prevSnapshot`, `latchedTrigger`, and `accumulator` so zero 1-frame interpolation jumps occur.
   - Verified:
     - `npm run assets` exited 0 (`tris=9279`, `429.7 KB`, zero warnings).
     - `npm run typecheck` passed (`tsc --noEmit`).
-    - `npm test` passed (`8/8` Vitest tests across `wall.test.ts` and `sim.test.ts`, including pure `src/sim/` import boundary check).
-    - `npm run build:web` passed in 206 ms: `index.html` 0.76 kB (0.44 kB gzip), `index-*.css` 2.35 kB (0.94 kB gzip), `index-*.js` 4,986.25 kB (1,836.06 kB gzip; `blockout.glb` 90.4 kB gzip). Total gzipped download ~1.91 MB (target 5 MB).
-    - `npm run test:e2e` passed (`2/2` Playwright Chromium tests): desktop breaks wall 0% -> 100% with real pointer clicks, verified `totalCollapsedCells > 0`, `.complete-card` visible, zero console errors/warnings; mobile `390x844` breaks wall via touch taps cleanly.
-    - Measured in headless Chromium: desktop `35,675–35,850` tris / `37–39` draw calls (budget 350k / 150); mobile `32,970` tris / `36` draw calls (budget 150k / 80).
-    - Visually inspected `test-results/m1-0pct.png`, `m1-25pct.png` (mid-collapse 99% with 150/150 Rapier chunks falling), `m1-50pct.png` (settled rubble), `m1-100pct.png`, and `m1-mobile.png`.
+    - `npm test` passed (`12/12` Vitest tests across `wall.test.ts` and `sim.test.ts`, including top-row gravity collapse, wind-up->impact order, cooldown gating, reset, and pure `src/sim/` boundary).
+    - `npm run build:web` passed in 202 ms: `index.html` 0.76 kB (0.45 kB gzip), `index-*.css` 2.35 kB (0.94 kB gzip), `index-*.js` 4,988.97 kB (1,836.79 kB gzip; `blockout.glb` 90.4 kB gzip).
+    - `npm run test:e2e` passed (`2/2` Playwright Chromium tests): desktop verified foreground plant occlusion (`totalHits === 0`), immediate `>= 1%` HUD update, gravity collapse (`totalCollapsedCells > 0`), `100%` completion card, clean `Reset Wall` back to `0%`, zero console errors/warnings; mobile `390x844` verified touch breaking and `>= 1%` HUD within budgets.
+    - Measured in headless Chromium: desktop `35,595–35,770` tris / `36–37` draw calls; mobile `32,890` tris / `34` draw calls.
+    - Visually inspected `m1-0pct.png`, `m1-25pct.png` (`26%` mid-collapse with 146/150 Rapier chunks falling onto exact slab), `m1-50pct.png` (`52%` cantilevered concrete beams), `m1-100pct.png` (bow-first gulet + `Reset Wall`), and `m1-mobile.png`.
 
 ## Next
 - Let Caner play M1 live at `http://127.0.0.1:5173/?perf` and approve the grey composition & breaking feel.

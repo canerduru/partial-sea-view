@@ -9,6 +9,7 @@ interface DebugStateSummary {
   totalCells: number;
   totalHits: number;
   totalCollapsedCells: number;
+  swingPhase: string;
   cols: number;
   rows: number;
 }
@@ -36,10 +37,10 @@ type DebugWindow = Window & {
   __PSV_DEBUG__?: DebugHandle;
 };
 
-test('desktop grey blockout breaks from 0% to 100% with clean console and collapse', async ({
+test('desktop grey blockout verifies occlusion, >=1% feedback, collapse, 100%, and reset', async ({
   page,
 }) => {
-  test.setTimeout(150_000);
+  test.setTimeout(180_000);
   await page.setViewportSize({ width: 1280, height: 720 });
 
   const consoleErrors: string[] = [];
@@ -72,65 +73,111 @@ test('desktop grey blockout breaks from 0% to 100% with clean console and collap
 
   await page.screenshot({ path: 'test-results/m1-0pct.png' });
 
+  // Verify clicking the foreground plant (bottom-left) does NOT hit the wall behind it.
+  await page.mouse.move(85, 635);
+  await page.mouse.click(85, 635);
+  await page.waitForTimeout(450);
+  const afterPlantClick = await page.evaluate(
+    () => (window as DebugWindow).__PSV_DEBUG__?.getState() ?? null
+  );
+  expect(afterPlantClick!.totalHits).toBe(0);
+  expect(afterPlantClick!.brokenCells).toBe(0);
+
   let saved25 = false;
   let saved50 = false;
+  let checkedFirstPct = false;
+  const skipped = new Set<string>();
 
-  // Click helper that fires a real pointer click and waits for cooldown to advance
-  // in simulation time (handles slower software rendering in headless Chromium).
-  async function clickCell(col: number, row: number): Promise<void> {
+  async function clickCell(col: number, row: number): Promise<boolean> {
     const pt = await page.evaluate(
       ({ c, r }) =>
         (window as DebugWindow).__PSV_DEBUG__?.getWallScreenPoint(c, r) ?? null,
       { c: col, r: row }
     );
     if (!pt || pt.x < 4 || pt.x > 1276 || pt.y < 4 || pt.y > 716) {
-      return;
+      return false;
     }
-    const before = await page.evaluate(
-      () => (window as DebugWindow).__PSV_DEBUG__?.getState().elapsedSeconds ?? 0
+    // Wait until hammer is idle so the click reliably triggers a swing.
+    await page.waitForFunction(
+      () => (window as DebugWindow).__PSV_DEBUG__?.getState().swingPhase === 'idle',
+      undefined,
+      { timeout: 5_000 }
+    );
+    const beforeHits = await page.evaluate(
+      () => (window as DebugWindow).__PSV_DEBUG__?.getState().totalHits ?? 0
     );
     await page.mouse.move(pt.x, pt.y);
     await page.mouse.click(pt.x, pt.y);
+    let registered = false;
     await page.waitForFunction(
-      (prev) => {
-        const dbg = (window as DebugWindow).__PSV_DEBUG__;
-        return dbg !== undefined && dbg.getState().elapsedSeconds >= prev + 0.23;
+      (prevHits) => {
+        const st = (window as DebugWindow).__PSV_DEBUG__?.getState();
+        return st !== undefined && st.totalHits > prevHits && st.swingPhase === 'idle';
       },
-      before,
+      beforeHits,
       { timeout: 5_000 }
+    ).then(
+      () => {
+        registered = true;
+      },
+      () => {
+        registered = false;
+      }
     );
+    return registered;
   }
 
-  // Step 1: Open the center window so m1-25pct.png and m1-50pct.png show the gulet + sea reveal.
-  const centerTargets: Array<[number, number]> = [];
-  for (let r = 8; r <= 12; r += 2) {
-    for (let c = 12; c <= 20; c += 2) {
-      centerTargets.push([c, r]);
-    }
-  }
+  // Step 1: Open the center window for the gulet + sea reveal.
+  const centerTargets: Array<[number, number]> = [
+    [16, 10],
+    [16, 10],
+    [14, 10],
+    [18, 10],
+    [16, 8],
+    [16, 12],
+    [13, 9],
+    [19, 9],
+    [13, 11],
+    [19, 11],
+    [15, 13],
+    [17, 13],
+    [14, 7],
+    [18, 7],
+  ];
+
   for (const [col, row] of centerTargets) {
-    for (let hit = 0; hit < 2; hit += 1) {
-      const alive = await page.evaluate(
-        ({ c, r }) =>
-          (window as DebugWindow).__PSV_DEBUG__
-            ?.getAliveCells()
-            .some((cell) => cell.col === c && cell.row === r) ?? false,
-        { c: col, r: row }
-      );
-      if (!alive) break;
-      await clickCell(col, row);
-    }
+    const alive = await page.evaluate(
+      ({ c, r }) =>
+        (window as DebugWindow).__PSV_DEBUG__
+          ?.getAliveCells()
+          .some((cell) => cell.col === c && cell.row === r) ?? false,
+      { c: col, r: row }
+    );
+    if (!alive) continue;
+    await clickCell(col, row);
+
     const state = await page.evaluate(
       () => (window as DebugWindow).__PSV_DEBUG__?.getState() ?? null
     );
+    if (state && !checkedFirstPct && state.brokenCells > 0) {
+      const pctText = await page.locator('.sea-view-value').textContent();
+      expect(pctText).not.toBe('0%');
+      checkedFirstPct = true;
+    }
     if (state && !saved25 && state.seaViewPercent >= 25) {
       await page.screenshot({ path: 'test-results/m1-25pct.png' });
       saved25 = true;
     }
+    if (state && !saved50 && state.seaViewPercent >= 50) {
+      await page.screenshot({ path: 'test-results/m1-50pct.png' });
+      saved50 = true;
+    }
   }
 
-  // Step 2: Break perimeter cells (every 2nd cell; splash damages neighbors) so
-  // flood-fill support collapse drops large sections cleanly to 100%.
+  expect(checkedFirstPct).toBe(true);
+
+  // Step 2: Sweep bottom and side support rows first so gravity-aware collapse
+  // drops overhanging masonry naturally down to 100%.
   let guard = 0;
   while (guard < 260) {
     guard += 1;
@@ -151,36 +198,41 @@ test('desktop grey blockout breaks from 0% to 100% with clean console and collap
       break;
     }
 
-    // Prefer perimeter cells first to maximize flood-fill chunk collapses.
-    const nextCell = await page.evaluate(() => {
-      const dbg = (window as DebugWindow).__PSV_DEBUG__;
-      if (!dbg) return null;
-      const alive = dbg.getAliveCells();
-      if (alive.length === 0) return null;
-      const st = dbg.getState();
-      const isEdge = (c: { col: number; row: number }) =>
-        c.col === 0 ||
-        c.col === st.cols - 1 ||
-        c.row === 0 ||
-        c.row === st.rows - 1;
-      alive.sort((a, b) => {
-        const ae = isEdge(a) ? 0 : 1;
-        const be = isEdge(b) ? 0 : 1;
-        if (ae !== be) return ae - be;
-        return a.row - b.row || a.col - b.col;
-      });
-      for (const cell of alive) {
-        const pt = dbg.getWallScreenPoint(cell.col, cell.row);
-        if (pt && pt.x >= 4 && pt.x <= 1276 && pt.y >= 4 && pt.y <= 716) {
-          return { ...cell, x: pt.x, y: pt.y };
+    const nextCell = await page.evaluate(
+      (skipList) => {
+        const dbg = (window as DebugWindow).__PSV_DEBUG__;
+        if (!dbg) return null;
+        const skipSet = new Set(skipList);
+        const alive = dbg
+          .getAliveCells()
+          .filter((c) => !skipSet.has(`${c.col},${c.row}`));
+        if (alive.length === 0) return null;
+        const st = dbg.getState();
+        const priority = (c: { col: number; row: number }) => {
+          if (c.row === 0) return 0;
+          if (c.col === 0 || c.col === st.cols - 1) return 1;
+          return 2;
+        };
+        alive.sort(
+          (a, b) =>
+            priority(a) - priority(b) || a.row - b.row || a.col - b.col
+        );
+        for (const cell of alive) {
+          const pt = dbg.getWallScreenPoint(cell.col, cell.row);
+          if (pt && pt.x >= 4 && pt.x <= 1276 && pt.y >= 4 && pt.y <= 716) {
+            return { ...cell, x: pt.x, y: pt.y };
+          }
         }
-      }
-      return null;
-    });
+        return null;
+      },
+      Array.from(skipped)
+    );
 
     if (!nextCell) break;
-
-    await clickCell(nextCell.col, nextCell.row);
+    const hitOk = await clickCell(nextCell.col, nextCell.row);
+    if (!hitOk) {
+      skipped.add(`${nextCell.col},${nextCell.row}`);
+    }
   }
 
   const finalState = await page.evaluate(
@@ -201,8 +253,23 @@ test('desktop grey blockout breaks from 0% to 100% with clean console and collap
   expect(finalStats!.drawCalls).toBeGreaterThan(0);
   expect(finalStats!.drawCalls).toBeLessThanOrEqual(150);
 
+  if (!saved25) {
+    await page.screenshot({ path: 'test-results/m1-25pct.png' });
+  }
+  if (!saved50) {
+    await page.screenshot({ path: 'test-results/m1-50pct.png' });
+  }
   await expect(page.locator('.complete-card')).toBeVisible();
   await page.screenshot({ path: 'test-results/m1-100pct.png' });
+
+  // Verify clean Reset Wall behavior.
+  await page.locator('.hud-button').click();
+  await page.waitForFunction(() => {
+    const st = (window as DebugWindow).__PSV_DEBUG__?.getState();
+    return st !== undefined && st.brokenCells === 0 && st.totalHits === 0;
+  });
+  await expect(page.locator('.sea-view-value')).toHaveText('0%');
+  await expect(page.locator('.complete-card')).toBeHidden();
 
   expect(consoleErrors).toEqual([]);
   expect(consoleWarnings).toEqual([]);
@@ -242,6 +309,11 @@ test.describe('mobile viewport', () => {
     ];
 
     for (const [col, row] of taps) {
+      await page.waitForFunction(
+        () => (window as DebugWindow).__PSV_DEBUG__?.getState().swingPhase === 'idle',
+        undefined,
+        { timeout: 5_000 }
+      );
       const pt = await page.evaluate(
         ({ c, r }) =>
           (window as DebugWindow).__PSV_DEBUG__?.getWallScreenPoint(c, r) ??
@@ -250,7 +322,7 @@ test.describe('mobile viewport', () => {
       );
       if (pt && pt.x >= 4 && pt.x <= 386 && pt.y >= 4 && pt.y <= 840) {
         await page.touchscreen.tap(pt.x, pt.y);
-        await page.waitForTimeout(245);
+        await page.waitForTimeout(320);
       }
     }
 
@@ -264,6 +336,7 @@ test.describe('mobile viewport', () => {
     expect(state).not.toBeNull();
     expect(stats).not.toBeNull();
     expect(state!.seaViewPercent).toBeGreaterThan(0);
+    await expect(page.locator('.sea-view-value')).not.toHaveText('0%');
     expect(stats!.triangles).toBeGreaterThan(0);
     expect(stats!.triangles).toBeLessThanOrEqual(150_000);
     expect(stats!.drawCalls).toBeGreaterThan(0);

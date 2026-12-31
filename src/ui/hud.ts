@@ -86,7 +86,16 @@ export function createHud(
 
   function update(seaViewPercent: number, totalHits: number): void {
     const clamped = Math.max(0, Math.min(100, seaViewPercent));
-    const displayPct = clamped >= 100 ? 100 : Math.floor(clamped);
+    let displayPct: number;
+    if (clamped <= 0) {
+      displayPct = 0;
+    } else if (clamped < 1) {
+      displayPct = 1;
+    } else if (clamped >= 100) {
+      displayPct = 100;
+    } else {
+      displayPct = Math.min(99, Math.floor(clamped));
+    }
 
     if (displayPct !== lastDisplayPct) {
       lastDisplayPct = displayPct;

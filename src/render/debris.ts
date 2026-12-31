@@ -16,6 +16,8 @@ interface DebrisBody {
   slotIndex: number;
   age: number;
   sleepTime: number;
+  shrinking: boolean;
+  shrinkTimer: number;
   baseScale: THREE.Vector3;
   prevPos: THREE.Vector3;
   currPos: THREE.Vector3;
@@ -85,7 +87,8 @@ export async function createDebrisPool(
     world = new RAPIER.World({ x: 0.0, y: -9.81, z: 0.0 });
     world.timestep = FIXED_DT;
 
-    // Static catch slab matching HOTEL_facade lower floor slab at floorAnchor.y.
+    // Static catch slab matching HOTEL_facade lower floor slab exactly
+    // (y_bl in [-1.25, 5.20] -> z_three centered at -1.975, half-depth 3.22).
     const floorBody = world.createRigidBody(
       RAPIER.RigidBodyDesc.fixed().setTranslation(
         floorAnchor.x,
@@ -94,13 +97,17 @@ export async function createDebrisPool(
       )
     );
     world.createCollider(
-      RAPIER.ColliderDesc.cuboid(14.5, DEBRIS_POOL.floorThickness * 0.5, 4.5)
+      RAPIER.ColliderDesc.cuboid(
+        14.5,
+        DEBRIS_POOL.floorThickness * 0.5,
+        DEBRIS_POOL.floorHalfDepth
+      )
         .setFriction(0.85)
         .setRestitution(0.12),
       floorBody
     );
 
-    // Side bay catch curbs so rubble piles cleanly near the opening.
+    // Side bay catch curbs aligned with the slab depth so rubble piles cleanly.
     for (const side of [-1, 1] as const) {
       const curbBody = world.createRigidBody(
         RAPIER.RigidBodyDesc.fixed().setTranslation(
@@ -110,7 +117,8 @@ export async function createDebrisPool(
         )
       );
       world.createCollider(
-        RAPIER.ColliderDesc.cuboid(0.35, 3.8, 4.2).setFriction(0.7),
+        RAPIER.ColliderDesc.cuboid(0.35, 3.8, DEBRIS_POOL.floorHalfDepth)
+          .setFriction(0.7),
         curbBody
       );
     }
@@ -181,6 +189,8 @@ export async function createDebrisPool(
       slotIndex,
       age: 0,
       sleepTime: 0,
+      shrinking: false,
+      shrinkTimer: 0,
       baseScale: new THREE.Vector3(1, 1, 1),
       prevPos: new THREE.Vector3(0, -100, 0),
       currPos: new THREE.Vector3(0, -100, 0),
@@ -197,7 +207,7 @@ export async function createDebrisPool(
   let activeCount = 0;
 
   function pickBody(): DebrisBody {
-    // Prefer an inactive slot first.
+    // 1. Prefer an inactive slot first.
     for (let offset = 0; offset < poolSize; offset += 1) {
       const idx = (cursor + offset) % poolSize;
       const body = bodies[idx]!;
@@ -206,7 +216,27 @@ export async function createDebrisPool(
         return body;
       }
     }
-    // Otherwise recycle the oldest body.
+    // 2. Prefer an already-shrinking body so mid-air chunks keep falling.
+    let bestShrinking: DebrisBody | null = null;
+    for (const body of bodies) {
+      if (body.shrinking && (!bestShrinking || body.shrinkTimer > bestShrinking.shrinkTimer)) {
+        bestShrinking = body;
+      }
+    }
+    if (bestShrinking) {
+      return bestShrinking;
+    }
+    // 3. Next, recycle the longest-sleeping body.
+    let bestSleeping: DebrisBody | null = null;
+    for (const body of bodies) {
+      if (body.sleepTime > 0 && (!bestSleeping || body.sleepTime > bestSleeping.sleepTime)) {
+        bestSleeping = body;
+      }
+    }
+    if (bestSleeping) {
+      return bestSleeping;
+    }
+    // 4. Last resort: recycle the oldest active body.
     let oldest = bodies[0]!;
     for (const body of bodies) {
       if (body.age > oldest.age) {
@@ -230,6 +260,8 @@ export async function createDebrisPool(
     body.active = true;
     body.age = 0;
     body.sleepTime = 0;
+    body.shrinking = false;
+    body.shrinkTimer = 0;
 
     const scaleFactor = cause === 'collapse' ? 0.9 + rng.next() * 0.55 : 0.65 + rng.next() * 0.55;
     body.baseScale.set(
@@ -300,6 +332,8 @@ export async function createDebrisPool(
       return;
     }
     body.active = false;
+    body.shrinking = false;
+    body.shrinkTimer = 0;
     activeCount = Math.max(0, activeCount - 1);
     if (body.rapierBody) {
       body.rapierBody.setEnabled(false);
@@ -361,7 +395,23 @@ export async function createDebrisPool(
         body.currQuat.premultiply(deltaQuat).normalize();
       }
 
-      if (body.currPos.y < -15 || body.age >= DEBRIS_POOL.maxAgeSeconds) {
+      if (
+        !body.shrinking &&
+        (body.sleepTime >= DEBRIS_POOL.sleepSettleSeconds ||
+          body.age >= DEBRIS_POOL.maxAgeSeconds)
+      ) {
+        body.shrinking = true;
+        body.shrinkTimer = 0;
+      }
+
+      if (body.shrinking) {
+        body.shrinkTimer += dt;
+      }
+
+      if (
+        body.currPos.y < -15 ||
+        body.shrinkTimer >= DEBRIS_POOL.shrinkDurationSeconds
+      ) {
         deactivateBody(body);
       }
     }
@@ -384,11 +434,9 @@ export async function createDebrisPool(
       interpPos.lerpVectors(body.prevPos, body.currPos, t);
       interpQuat.slerpQuaternions(body.prevQuat, body.currQuat, t);
 
-      const remaining = DEBRIS_POOL.maxAgeSeconds - body.age;
-      const shrink =
-        remaining < DEBRIS_POOL.shrinkDurationSeconds
-          ? Math.max(0, remaining / DEBRIS_POOL.shrinkDurationSeconds)
-          : 1;
+      const shrink = body.shrinking
+        ? Math.max(0, 1 - body.shrinkTimer / DEBRIS_POOL.shrinkDurationSeconds)
+        : 1;
 
       interpScale.copy(body.baseScale).multiplyScalar(shrink);
       tempMat.compose(interpPos, interpQuat, interpScale);
