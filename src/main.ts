@@ -3,8 +3,9 @@ import { createPostHogAnalytics } from './analytics/posthog';
 import { createSessionTracker } from './analytics/sessionTracker';
 import type { AnalyticsEventRecord, ConsentState } from './analytics/types';
 import { createAudioController } from './audio';
+import { createClipDirector } from './clip/clipDirector';
 import { createInputController } from './input';
-import { createStandalonePlatform } from './platform/standalone';
+import { createPlatform } from './platform';
 import { createSceneRenderer, type RenderStats } from './render/renderer';
 import { DEFAULT_SEED, FIXED_DT, MAX_FRAME_DT } from './sim/balance';
 import {
@@ -65,6 +66,7 @@ interface DebugAnalyticsSummary {
 
 interface DebugHandle {
   isReady(): boolean;
+  isClipDone(): boolean;
   getState(): DebugStateSummary;
   getStats(): RenderStats | null;
   getAnalyticsState(): DebugAnalyticsSummary;
@@ -77,6 +79,10 @@ interface DebugHandle {
    * advances idle/swing/cooldown ticks without altering damage or economy rules.
    */
   advanceCooldownForTest(maxTicks?: number): void;
+  /**
+   * Test-only helper for ?clip=1: steps the deterministic clip director forward.
+   */
+  stepClipForTest(ticks: number): void;
 }
 
 declare global {
@@ -103,7 +109,10 @@ async function start(): Promise<void> {
   }
 
   const params = new URLSearchParams(window.location.search);
-  const platform = createStandalonePlatform();
+  const clipMode = params.get('clip') === '1';
+  const clipDirector = clipMode ? createClipDirector() : null;
+  const platform = createPlatform();
+  await platform.init();
   const isPortal = platform.id !== 'web';
   const input = createInputController(canvas);
   const sim = createSim(parseSeed());
@@ -121,16 +130,22 @@ async function start(): Promise<void> {
     platform,
     seed: sim.state.seed,
     language: locale,
-    buildVersion: import.meta.env.VITE_BUILD_VERSION || '0.3.0-m3',
+    buildVersion: import.meta.env.VITE_BUILD_VERSION || '0.6.0-m6',
     posthogKey: import.meta.env.VITE_POSTHOG_KEY,
     posthogHost: import.meta.env.VITE_POSTHOG_HOST,
     isDev: import.meta.env.DEV,
   });
   const tracker = createSessionTracker();
 
+  const initialMuted =
+    platform.isAudioMuted() || platform.storageGet('psv_muted') === '1';
   const audio = createAudioController({
-    initialMuted: platform.storageGet('psv_muted') === '1',
+    initialMuted,
     onMuteChange: (m) => platform.storageSet('psv_muted', m ? '1' : '0'),
+  });
+  const unsubscribeMute = platform.onMuteChange((portalMuted) => {
+    audio.setMuted(portalMuted);
+    syncHud();
   });
 
   const perfOverlay = params.has('perf') ? createPerfOverlay(hudRoot) : null;
@@ -174,13 +189,16 @@ async function start(): Promise<void> {
 
     for (const ev of events) {
       if (ev.type === 'impact') {
+        if (!clipMode) {
+          platform.gameplayStart();
+        }
         // Starting to hit the wall before choosing treats consent as No (cookieless).
-        if (analytics.getConsent() === 'unset') {
+        if (!clipMode && analytics.getConsent() === 'unset') {
           analytics.setConsent('denied');
         }
         tracker.recordHit();
         const firstHitProps = tracker.recordFirstHit(performance.now());
-        if (firstHitProps) {
+        if (firstHitProps && !clipMode) {
           analytics.track('first_hit', firstHitProps);
         }
         audio.playImpact(ev.toolId, ev.material, ev.isWeakSpot);
@@ -205,22 +223,29 @@ async function start(): Promise<void> {
       } else if (ev.type === 'upgrade_bought') {
         audio.playShopBuy();
         renderer?.setActiveTool(sim.state.economy.activeTool);
-        analytics.track('upgrade_bought', {
-          id: ev.id,
-          play_seconds: Math.round(sim.state.elapsedSeconds),
-        });
+        if (!clipMode) {
+          analytics.track('upgrade_bought', {
+            id: ev.id,
+            play_seconds: Math.round(sim.state.elapsedSeconds),
+          });
+        }
       } else if (ev.type === 'tool_equipped') {
         renderer?.setActiveTool(ev.toolId);
       } else if (ev.type === 'ending_reached') {
+        platform.gameplayStop();
         renderer?.setEveningMode(true);
         audio.playEndingChord();
       } else if (ev.type === 'ending_chosen') {
-        analytics.track('ending_chosen', {
-          choice: ev.choice,
-          play_seconds: Math.round(sim.state.elapsedSeconds),
-        });
+        if (!clipMode) {
+          analytics.track('ending_chosen', {
+            choice: ev.choice,
+            play_seconds: Math.round(sim.state.elapsedSeconds),
+          });
+        }
       } else if (ev.type === 'full_game_interest_recorded') {
-        analytics.track('full_game_interest');
+        if (!clipMode) {
+          analytics.track('full_game_interest');
+        }
       }
     }
 
@@ -298,10 +323,12 @@ async function start(): Promise<void> {
       syncHud();
     },
   });
+  hud.setClipMode(clipMode);
   hud.setLoading(true);
 
   window.__PSV_DEBUG__ = {
     isReady: () => ready,
+    isClipDone: () => (clipDirector ? clipDirector.isDone() : false),
     getState: () => {
       const listing = computeHouseListing(sim.state.wall.seaViewPercent);
       return {
@@ -378,6 +405,19 @@ async function start(): Promise<void> {
       }
       prevSnapshot = snapshotSimForRender(sim.state);
     },
+    stepClipForTest: (ticks: number) => {
+      if (!clipDirector) return;
+      const count = Math.max(0, Math.floor(ticks));
+      for (let i = 0; i < count; i += 1) {
+        const events = clipDirector.step(sim);
+        if (events.length > 0) {
+          processEvents(events);
+        }
+        renderer?.stepPhysics(FIXED_DT);
+      }
+      prevSnapshot = snapshotSimForRender(sim.state);
+      syncHud();
+    },
   };
 
   renderer = await createSceneRenderer({
@@ -441,7 +481,10 @@ async function start(): Promise<void> {
 
   const handleVisibility = (): void => {
     if (document.hidden) {
+      platform.gameplayStop();
       sendSessionEnd();
+    } else if (!clipMode && sim.state.totalHits > 0 && sim.state.economy.endingPhase === 'playing') {
+      platform.gameplayStart();
     }
   };
 
@@ -488,12 +531,14 @@ async function start(): Promise<void> {
     accumulator += clampedDt;
     while (accumulator >= FIXED_DT) {
       prevSnapshot = snapshotSimForRender(sim.state);
-      const events = stepSim(sim, {
-        aimCol: aimTarget ? aimTarget.col : null,
-        aimRow: aimTarget ? aimTarget.row : null,
-        triggerHit: latchedTrigger,
-        holding: frameInput.holding,
-      });
+      const events = clipDirector
+        ? clipDirector.step(sim)
+        : stepSim(sim, {
+            aimCol: aimTarget ? aimTarget.col : null,
+            aimRow: aimTarget ? aimTarget.row : null,
+            triggerHit: latchedTrigger,
+            holding: frameInput.holding,
+          });
       latchedTrigger = false;
 
       if (events.length > 0) {
@@ -519,7 +564,9 @@ async function start(): Promise<void> {
   rafId = window.requestAnimationFrame(frame);
 
   window.addEventListener('beforeunload', () => {
+    platform.gameplayStop();
     sendSessionEnd();
+    unsubscribeMute();
     window.cancelAnimationFrame(rafId);
     window.removeEventListener('resize', handleResize);
     window.removeEventListener('error', handleError);

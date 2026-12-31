@@ -47,8 +47,13 @@ export function createStandalonePlatform(): PlatformAdapter {
 
   return {
     id: 'web',
+    async init(): Promise<void> {
+      // No external SDK on standalone web.
+    },
     isMobile,
     getLanguage,
+    isAudioMuted: () => false,
+    onMuteChange: () => () => {},
     storageGet,
     storageSet,
     gameplayStart(): void {
