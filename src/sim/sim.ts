@@ -4,7 +4,7 @@
  * Deterministic for a given seed and sequence of inputs.
  */
 
-import { DEFAULT_SEED, FIXED_DT, GULET_DRIFT } from './balance';
+import { DEFAULT_SEED, FIXED_DT, GULET_DRIFT, WORKERS } from './balance';
 import {
   buyUpgrade,
   computeScrapForEvents,
@@ -17,6 +17,7 @@ import {
 } from './economy';
 import { createRng, type SeededRng } from './rng';
 import {
+  applyNightPatches,
   createWall,
   findHittableCell,
   hitWallAt,
@@ -24,6 +25,13 @@ import {
   type WallEvent,
   type WallState,
 } from './wall';
+import {
+  cloneWorkersForRender,
+  createWorkersState,
+  findWorkerAtCell,
+  stepWorkersPatrol,
+  type WorkersState,
+} from './workers';
 
 export interface SimInput {
   aimCol: number | null;
@@ -61,7 +69,28 @@ export type SimEvent =
   | { type: 'tool_equipped'; toolId: ToolId }
   | { type: 'ending_reached'; completionSeconds: number }
   | { type: 'ending_chosen'; choice: 'sell' | 'keep' }
-  | { type: 'full_game_interest_recorded' };
+  | { type: 'full_game_interest_recorded' }
+  | {
+      type: 'worker_hit';
+      strike: 1 | 2 | 3;
+      workerId: number;
+      col: number;
+      row: number;
+      scrapLost: number;
+      confiscatedSeconds: number;
+      endedDay: boolean;
+    }
+  | {
+      type: 'night_started';
+      dayNumber: number;
+      patchedCount: number;
+      patchedIndices: number[];
+    }
+  | { type: 'day_started'; dayNumber: number; patchedCount: number };
+
+export interface SimOptions {
+  workersEnabled?: boolean;
+}
 
 export interface SimState {
   seed: number;
@@ -69,6 +98,7 @@ export interface SimState {
   elapsedSeconds: number;
   wall: WallState;
   economy: EconomyState;
+  workers: WorkersState;
   hitCooldown: number;
   impactFreezeTicks: number;
   totalHits: number;
@@ -80,6 +110,7 @@ export interface SimState {
   swingTargetRow: number;
   pendingHitCol: number | null;
   pendingHitRow: number | null;
+  pendingWorkerId: number | null;
   guletPhase: number;
 }
 
@@ -93,6 +124,7 @@ export interface SimRenderSnapshot {
   swingTargetRow: number;
   impactFreezeTicks: number;
   guletPhase: number;
+  workers: WorkersState;
 }
 
 export interface Sim {
@@ -107,15 +139,21 @@ const EMPTY_INPUT: SimInput = {
   holding: false,
 };
 
-function buildInitialState(seed: number, rng: SeededRng): SimState {
+function buildInitialState(
+  seed: number,
+  rng: SeededRng,
+  workersEnabled: boolean
+): SimState {
   const wall = createWall(rng);
   const economy = createEconomyState();
+  const workers = createWorkersState(workersEnabled);
   return {
     seed,
     tick: 0,
     elapsedSeconds: 0,
     wall,
     economy,
+    workers,
     hitCooldown: 0,
     impactFreezeTicks: 0,
     totalHits: 0,
@@ -127,23 +165,59 @@ function buildInitialState(seed: number, rng: SeededRng): SimState {
     swingTargetRow: Math.floor(wall.rows / 2),
     pendingHitCol: null,
     pendingHitRow: null,
+    pendingWorkerId: null,
     guletPhase: GULET_DRIFT.initialPhase,
   };
 }
 
-export function createSim(seed: number = DEFAULT_SEED): Sim {
+export function createSim(
+  seed: number = DEFAULT_SEED,
+  options: SimOptions = {}
+): Sim {
   const normalizedSeed = seed | 0;
   const rng = createRng(normalizedSeed);
   return {
     rng,
-    state: buildInitialState(normalizedSeed, rng),
+    state: buildInitialState(normalizedSeed, rng, Boolean(options.workersEnabled)),
   };
 }
 
-export function resetSim(sim: Sim, seed?: number): void {
+export function resetSim(
+  sim: Sim,
+  seed?: number,
+  options?: SimOptions
+): void {
   const nextSeed = seed !== undefined ? seed | 0 : sim.state.seed;
+  const keepWorkers =
+    options?.workersEnabled !== undefined
+      ? options.workersEnabled
+      : sim.state.workers.enabled;
   sim.rng = createRng(nextSeed);
-  sim.state = buildInitialState(nextSeed, sim.rng);
+  sim.state = buildInitialState(nextSeed, sim.rng, keepWorkers);
+}
+
+function triggerNightPatch(sim: Sim, events: SimEvent[]): void {
+  const { state, rng } = sim;
+  const patchedIndices = applyNightPatches(
+    state.wall,
+    state.workers.openedThisDay,
+    rng
+  );
+  state.workers.phase = 'night_patch';
+  state.workers.nightTimer = WORKERS.nightTransitionSeconds;
+  state.workers.lastNightPatchedCount = patchedIndices.length;
+  state.workers.totalPatchedBricks += patchedIndices.length;
+  state.swingPhase = 'idle';
+  state.swingTimer = 0;
+  state.pendingHitCol = null;
+  state.pendingHitRow = null;
+  state.pendingWorkerId = null;
+  events.push({
+    type: 'night_started',
+    dayNumber: state.workers.dayNumber,
+    patchedCount: patchedIndices.length,
+    patchedIndices,
+  });
 }
 
 export function purchaseUpgrade(sim: Sim, id: UpgradeId): SimEvent[] {
@@ -194,6 +268,36 @@ export function stepSim(sim: Sim, input: SimInput = EMPTY_INPUT): SimEvent[] {
     return events;
   }
 
+  // Workers mode: night patch transition blocks swings until morning.
+  if (state.workers.enabled) {
+    if (state.workers.phase === 'night_patch') {
+      state.workers.nightTimer -= FIXED_DT;
+      if (state.workers.nightTimer <= 0) {
+        state.workers.phase = 'day';
+        state.workers.dayNumber += 1;
+        state.workers.dayElapsedSeconds = 0;
+        state.workers.strikesThisDay = 0;
+        state.workers.confiscatedSeconds = 0;
+        state.workers.openedThisDay = 0;
+        events.push({
+          type: 'day_started',
+          dayNumber: state.workers.dayNumber,
+          patchedCount: state.workers.lastNightPatchedCount,
+        });
+      }
+      return events;
+    }
+
+    stepWorkersPatrol(state.workers, state.wall.seaViewPercent, FIXED_DT);
+    if (
+      state.workers.dayElapsedSeconds >= WORKERS.dayDurationSeconds &&
+      state.wall.seaViewPercent < 100
+    ) {
+      triggerNightPatch(sim, events);
+      return events;
+    }
+  }
+
   // Impact freeze holds the strike pose briefly for tactile punch.
   if (state.impactFreezeTicks > 0) {
     state.impactFreezeTicks -= 1;
@@ -214,12 +318,64 @@ export function stepSim(sim: Sim, input: SimInput = EMPTY_INPUT): SimEvent[] {
     if (state.swingTimer >= 1) {
       const impactCol = state.pendingHitCol;
       const impactRow = state.pendingHitRow;
+      const targetWorkerId = state.pendingWorkerId;
       state.pendingHitCol = null;
       state.pendingHitRow = null;
+      state.pendingWorkerId = null;
       state.swingPhase = 'recover';
       state.swingTimer = 0;
 
       if (impactCol !== null && impactRow !== null) {
+        // Direct swing hitting a worker (never triggered by falling debris or collapses).
+        const directWorker =
+          state.workers.enabled && targetWorkerId !== null
+            ? (state.workers.workers.find((w) => w.id === targetWorkerId) ??
+              findWorkerAtCell(state.workers, impactCol, impactRow))
+            : null;
+
+        if (directWorker) {
+          const nextStrike = Math.min(3, state.workers.strikesThisDay + 1) as 1 | 2 | 3;
+          state.workers.strikesThisDay = nextStrike;
+          state.workers.totalWorkerHits += 1;
+          directWorker.tonkTimer = WORKERS.tonkDurationSeconds;
+
+          let scrapLost = 0;
+          let confiscated = 0;
+          let endedDay = false;
+
+          if (nextStrike === 1) {
+            scrapLost = Math.floor(
+              state.economy.scrap * WORKERS.strike1ScrapLossRatio
+            );
+            state.economy.scrap = Math.max(0, state.economy.scrap - scrapLost);
+          } else if (nextStrike === 2) {
+            scrapLost = Math.floor(
+              state.economy.scrap * WORKERS.strike2ScrapLossRatio
+            );
+            state.economy.scrap = Math.max(0, state.economy.scrap - scrapLost);
+            confiscated = WORKERS.strike2ConfiscateSeconds;
+            state.workers.confiscatedSeconds = confiscated;
+          } else {
+            endedDay = true;
+          }
+
+          events.push({
+            type: 'worker_hit',
+            strike: nextStrike,
+            workerId: directWorker.id,
+            col: impactCol,
+            row: impactRow,
+            scrapLost,
+            confiscatedSeconds: confiscated,
+            endedDay,
+          });
+
+          if (endedDay && state.wall.seaViewPercent < 100) {
+            triggerNightPatch(sim, events);
+          }
+          return events;
+        }
+
         const targetCell = findHittableCell(
           state.wall,
           impactCol,
@@ -256,6 +412,8 @@ export function stepSim(sim: Sim, input: SimInput = EMPTY_INPUT): SimEvent[] {
           for (const ev of wallEvents) {
             if (ev.type === 'chunk_collapsed') {
               state.totalCollapsedCells += ev.count;
+            } else if (ev.type === 'cell_broken' && state.workers.enabled) {
+              state.workers.openedThisDay += 1;
             }
             events.push(ev);
           }
@@ -304,33 +462,44 @@ export function stepSim(sim: Sim, input: SimInput = EMPTY_INPUT): SimEvent[] {
   }
 
   const wantsHit = input.triggerHit || input.holding;
+  const toolConfiscated =
+    state.workers.enabled && state.workers.confiscatedSeconds > 0;
   if (
     wantsHit &&
+    !toolConfiscated &&
     state.hitCooldown <= 0 &&
     state.swingPhase === 'idle' &&
     input.aimCol !== null &&
     input.aimRow !== null
   ) {
+    const hoveredWorker = findWorkerAtCell(
+      state.workers,
+      input.aimCol,
+      input.aimRow
+    );
     const hittable = findHittableCell(
       state.wall,
       input.aimCol,
       input.aimRow,
       toolStats.aimForgiveRadiusCells
     );
-    if (hittable) {
+    if (hoveredWorker || hittable) {
+      const targetCol = hoveredWorker ? input.aimCol : hittable!.col;
+      const targetRow = hoveredWorker ? input.aimRow : hittable!.row;
       state.swingPhase = 'windup';
       state.swingTimer = 0;
       state.swingTool = toolStats.id;
-      state.swingTargetCol = hittable.col;
-      state.swingTargetRow = hittable.row;
-      state.pendingHitCol = hittable.col;
-      state.pendingHitRow = hittable.row;
+      state.swingTargetCol = targetCol;
+      state.swingTargetRow = targetRow;
+      state.pendingHitCol = targetCol;
+      state.pendingHitRow = targetRow;
+      state.pendingWorkerId = hoveredWorker ? hoveredWorker.id : null;
       state.hitCooldown = toolStats.cooldownSeconds;
       events.push({
         type: 'swing_start',
         toolId: toolStats.id,
-        targetCol: hittable.col,
-        targetRow: hittable.row,
+        targetCol,
+        targetRow,
       });
     }
   }
@@ -349,5 +518,6 @@ export function snapshotSimForRender(state: SimState): SimRenderSnapshot {
     swingTargetRow: state.swingTargetRow,
     impactFreezeTicks: state.impactFreezeTicks,
     guletPhase: state.guletPhase,
+    workers: cloneWorkersForRender(state.workers),
   };
 }

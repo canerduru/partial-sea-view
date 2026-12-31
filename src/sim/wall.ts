@@ -12,12 +12,14 @@ import {
   VIEW_WEIGHT,
   WALL_GRID,
   WEAK_SPOT,
+  WORKERS,
 } from './balance';
 import type { SeededRng } from './rng';
 
 export type CellMaterial =
   | 'plaster_brick'
   | 'bare_brick'
+  | 'patch_brick'
   | 'concrete_slab'
   | 'column';
 
@@ -731,4 +733,82 @@ export function forceBreakAllCells(wall: WallState): WallEvent[] {
     wall.weakSpotIndex = null;
   }
   return events;
+}
+
+/**
+ * Night patch builder (M7 ?workers=1).
+ * Restores at most floor(openedThisDay * maxPatchFractionOfDay) gone cells as
+ * cheap single-hit patch_brick (2x plaster scrap), anchored directly to the
+ * bottom slab, side walls, or an already-alive neighbor so no brick floats.
+ */
+export function applyNightPatches(
+  wall: WallState,
+  openedThisDay: number,
+  rng: SeededRng
+): number[] {
+  const budget = Math.floor(
+    Math.max(0, openedThisDay) * WORKERS.maxPatchFractionOfDay
+  );
+  if (budget <= 0) {
+    return [];
+  }
+
+  const patchedIndices: number[] = [];
+  const { cols, rows, cells } = wall;
+
+  function hasLiveNeighbor(col: number, row: number): boolean {
+    if (row === 0 || col === 0 || col === cols - 1) {
+      return true;
+    }
+    const dirs = [
+      [0, -1],
+      [-1, 0],
+      [1, 0],
+      [0, 1],
+    ] as const;
+    for (const [dc, dr] of dirs) {
+      const nc = col + dc;
+      const nr = row + dr;
+      if (!inBounds(cols, rows, nc, nr)) continue;
+      const neighbor = cells[cellIndex(cols, nc, nr)];
+      if (neighbor && neighbor.stage !== 'gone') {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  for (let i = 0; i < budget; i += 1) {
+    const candidates: WallCell[] = [];
+    for (const cell of cells) {
+      if (cell.stage === 'gone' && hasLiveNeighbor(cell.col, cell.row)) {
+        candidates.push(cell);
+      }
+    }
+    if (candidates.length === 0) {
+      break;
+    }
+
+    // Prefer lowest supported rows first so patches grow naturally from the slab up.
+    let minRow = candidates[0]!.row;
+    for (const c of candidates) {
+      if (c.row < minRow) minRow = c.row;
+    }
+    const band = candidates.filter((c) => c.row <= minRow + 1);
+    const chosen = band[Math.floor(rng.next() * band.length)]!;
+
+    chosen.material = 'patch_brick';
+    chosen.hp = CELL_HP.patch_brick;
+    chosen.maxHp = CELL_HP.patch_brick;
+    chosen.stage = 'intact';
+    chosen.hiddenSurprise = 'none';
+    patchedIndices.push(chosen.index);
+  }
+
+  if (patchedIndices.length > 0) {
+    recomputeWallStats(wall);
+    refreshWeakSpot(wall, rng);
+  }
+
+  return patchedIndices;
 }

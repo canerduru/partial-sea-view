@@ -40,6 +40,7 @@ export const WALL_GRID = {
 export const CELL_HP = {
   bare_brick: 3,
   plaster_brick: 5,
+  patch_brick: 1,
   concrete_slab: 13,
   column: 18,
 } as const;
@@ -47,6 +48,7 @@ export const CELL_HP = {
 export const CELL_SCRAP = {
   bare_brick: 2,
   plaster_brick: 3,
+  patch_brick: 6,
   concrete_slab: 8,
   column: 10,
 } as const;
@@ -188,4 +190,22 @@ export const GULET_DRIFT = {
   initialPhase: 0.48,
   bobAmplitude: 0.12,
   bobSpeed: 0.9,
+} as const;
+
+export const WORKERS = {
+  dayDurationSeconds: 55,
+  nightTransitionSeconds: 2.2,
+  maxPatchFractionOfDay: 0.2,
+  spawnMinViewPercent: 4,
+  maxActiveWorkers: 2,
+  patrolRow: 1.6,
+  patrolMinCol: 3,
+  patrolMaxCol: 28,
+  patrolSpeedColsPerSec: 2.1,
+  hitboxHalfCols: 1.15,
+  hitboxHalfRows: 2.2,
+  strike1ScrapLossRatio: 0.1,
+  strike2ScrapLossRatio: 0.25,
+  strike2ConfiscateSeconds: 30,
+  tonkDurationSeconds: 0.75,
 } as const;
