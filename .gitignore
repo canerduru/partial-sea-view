@@ -1,5 +1,8 @@
 node_modules/
-dist/
+/dist/
+/dist-itch/
+/dist-crazygames/
+/release/
 reference/
 .vite/
 playwright-report/
