@@ -1,0 +1,124 @@
+import { describe, expect, it, vi } from 'vitest';
+import { createCrazyGamesPlatform } from '../../src/platform/crazygames';
+import { createItchPlatform } from '../../src/platform/itch';
+import { createStandalonePlatform } from '../../src/platform/standalone';
+
+describe('platform adapters (M6)', () => {
+  it('standalone and itch adapters work cleanly with safe in-memory storage fallback', async () => {
+    for (const p of [createStandalonePlatform(), createItchPlatform()]) {
+      await p.init();
+      expect(p.isAudioMuted()).toBe(false);
+      const unsub = p.onMuteChange(() => {});
+      unsub();
+      p.gameplayStart();
+      p.gameplayStop();
+      p.storageSet('k', 'v');
+      expect(p.storageGet('k')).toBe('v');
+    }
+  });
+
+  it('crazygames adapter forwards SDK v3 init, device, language, deduped gameplay, and mute events', async () => {
+    const listenerHolder: { fn?: (s: { muteAudio?: boolean }) => void } = {};
+    const initMock = vi.fn().mockResolvedValue(undefined);
+    const startMock = vi.fn();
+    const stopMock = vi.fn();
+    const removeMock = vi.fn();
+    const dataStore = new Map<string, string>();
+
+    const platform = createCrazyGamesPlatform({
+      getSdk: () => ({
+        init: initMock,
+        user: {
+          systemInfo: {
+            countryCode: 'TR',
+            device: { type: 'mobile' },
+          },
+        },
+        game: {
+          gameplayStart: startMock,
+          gameplayStop: stopMock,
+          settings: { muteAudio: true },
+          addSettingsChangeListener: (fn) => {
+            listenerHolder.fn = fn;
+          },
+          removeSettingsChangeListener: removeMock,
+        },
+        data: {
+          getItem: (k) => dataStore.get(k) ?? null,
+          setItem: (k, v) => {
+            dataStore.set(k, v);
+          },
+        },
+      }),
+    });
+
+    await platform.init();
+    expect(initMock).toHaveBeenCalledTimes(1);
+    expect(platform.id).toBe('crazygames');
+    expect(platform.isMobile()).toBe(true);
+    expect(platform.getLanguage()).toBe('tr');
+    expect(platform.isAudioMuted()).toBe(true);
+
+    // Deduped gameplayStart / gameplayStop.
+    platform.gameplayStart();
+    platform.gameplayStart();
+    expect(startMock).toHaveBeenCalledTimes(1);
+    platform.gameplayStop();
+    platform.gameplayStop();
+    expect(stopMock).toHaveBeenCalledTimes(1);
+
+    // Mute listener propagates and cleans up.
+    const seen: boolean[] = [];
+    const unsub = platform.onMuteChange((m) => seen.push(m));
+    listenerHolder.fn?.({ muteAudio: false });
+    listenerHolder.fn?.({ muteAudio: true });
+    expect(seen).toEqual([false, true]);
+    unsub();
+    expect(removeMock).toHaveBeenCalledTimes(1);
+
+    platform.storageSet('psv_muted', '1');
+    expect(platform.storageGet('psv_muted')).toBe('1');
+  });
+
+  it('crazygames adapter never throws when SDK is missing or failing', async () => {
+    const missing = createCrazyGamesPlatform({ getSdk: () => undefined });
+    await expect(missing.init()).resolves.toBeUndefined();
+    expect(missing.isAudioMuted()).toBe(false);
+    missing.gameplayStart();
+    missing.gameplayStop();
+    missing.storageSet('a', 'b');
+    expect(missing.storageGet('a')).toBe('b');
+
+    const broken = createCrazyGamesPlatform({
+      getSdk: () => ({
+        init: () => Promise.reject(new Error('SDK blocked')),
+        game: {
+          gameplayStart: () => {
+            throw new Error('boom');
+          },
+          gameplayStop: () => {
+            throw new Error('boom');
+          },
+          addSettingsChangeListener: () => {
+            throw new Error('boom');
+          },
+        },
+        data: {
+          getItem: () => {
+            throw new Error('blocked');
+          },
+          setItem: () => {
+            throw new Error('blocked');
+          },
+        },
+      }),
+    });
+
+    await expect(broken.init()).resolves.toBeUndefined();
+    expect(() => broken.gameplayStart()).not.toThrow();
+    expect(() => broken.gameplayStop()).not.toThrow();
+    expect(() => broken.onMuteChange(() => {})()).not.toThrow();
+    expect(() => broken.storageSet('x', '1')).not.toThrow();
+    expect(broken.storageGet('x')).toBe('1');
+  });
+});

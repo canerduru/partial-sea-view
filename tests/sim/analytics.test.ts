@@ -9,8 +9,11 @@ function createMemoryPlatform(id: PlatformId = 'web'): PlatformAdapter {
   const store = new Map<string, string>();
   return {
     id,
+    init: async () => {},
     isMobile: () => false,
     getLanguage: () => 'en',
+    isAudioMuted: () => false,
+    onMuteChange: () => () => {},
     storageGet: (k) => store.get(k) ?? null,
     storageSet: (k, v) => {
       store.set(k, v);

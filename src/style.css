@@ -36,6 +36,14 @@ body {
   z-index: 5;
 }
 
+.hud-root.is-clip-mode .hud-top-right,
+.hud-root.is-clip-mode .consent-bar,
+.hud-root.is-clip-mode .shop-drawer,
+.hud-root.is-clip-mode .tap-hint,
+.hud-root.is-clip-mode .ending-card {
+  display: none !important;
+}
+
 .hidden {
   display: none !important;
 }

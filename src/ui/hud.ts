@@ -37,6 +37,7 @@ export interface HudCallbacks {
 
 export interface HudController {
   setLoading(loading: boolean): void;
+  setClipMode(enabled: boolean): void;
   setLocale(text: Translations): void;
   update(
     seaViewPercent: number,
@@ -561,8 +562,13 @@ export function createHud(
 
   applyStaticText();
 
+  function setClipMode(enabled: boolean): void {
+    root.classList.toggle('is-clip-mode', enabled);
+  }
+
   return {
     setLoading,
+    setClipMode,
     setLocale,
     update,
     showToast,

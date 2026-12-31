@@ -37,6 +37,21 @@
     - Playwright E2E (`workers: 1`, `0` console errors, `0` warnings): `7/7` PASS (`m3-analytics` `3/3`, `m5-dressed` desktop `17.2–31.8s` & mobile `6.1–11.4s`, `smoke` mobile `13.3–20.8s`, and streamlined `smoke` desktop `0 -> 100%` in `54.1s` with `[hammer-check]` `dist=3.8px`).
     - Budgets (headless Chromium): desktop `1280x720` `88,802–96,248` tris (`<= 350,000`) / `68–74` draw calls (`<= 150`); mobile `390x844` `84,289` tris (`<= 150,000`) / `67` draw calls (`<= 80`).
     - Visually inspected: `m5-grey-compare.png`, `m5-dressed-0pct.png`, `m5-dressed-35pct.png`, `m2-hammer-strike-topleft.png`, `m2-25pct.png`, `m2-50pct.png`, `m2-100pct.png`, `m5-dressed-mobile.png`.
+- **M6 (release builds, portal adapters, OG share image, `?clip=1` 15s clip scene, release checklist)**:
+  - Completed `src/platform/` adapters: updated `types.ts` & `standalone.ts` with `init()`, `isAudioMuted()`, `onMuteChange()`; added `itch.ts`, `crazygames.ts` (SDK v3 guarded with `try/catch`, 2.5s init timeout, device/language detection, deduped `gameplayStart`/`gameplayStop`, `muteAudio` listener, storage fallback), and `index.ts` factory driven by `VITE_PLATFORM`.
+  - Wired `src/main.ts` to `await platform.init()`, sync portal mute settings, and call `gameplayStart()` / `gameplayStop()` across play, ending, visibility change, and unload.
+  - Added `public/_headers` (long-lived immutable cache for hashed JS/CSS, 24h GLB, 5m HTML/OG), `index.html` Open Graph & Twitter Card tags (`./og-image.png`), CrazyGames SDK v3 conditional `<script>` injection in `vite.config.ts`, and `tools/release/package.mjs` automated build + ZIP + portal audit script (`build:web`, `build:itch`, `build:crazygames`, `release:all`).
+  - Added deterministic 15-second trailer clip director `src/clip/clipDirector.ts` (`?clip=1`, clean HUD via `.hud-root.is-clip-mode`) and refined the Turkish tulip tea glass (`0.68x` scale, translucent amber-ruby `0x8a1c0c` opacity `0.82`, delicate saucer rim `0.003`).
+  - Generated real `1200x630` share image `public/og-image.png` (`678.8 kB`) via `tools/release/capture-og.mjs` and documented Cloudflare Pages / Workers Static Assets, itch.io, CrazyGames, and clip recording in `docs/RELEASE.md`.
+  - **Verified**:
+    - `npm run typecheck`: PASS (`0` errors).
+    - `npm test`: PASS (`23/23` Vitest tests across 6 files including `platform.test.ts` and 150 bot runs).
+    - `npm run release:all`:
+      - `AUDIT PASS [web]`: `9` files, `8.44 MiB` total, `critical_gz=2.25 MiB`
+      - `AUDIT PASS [itch]`: `7` files, `8.02 MiB` total, `critical_gz=2.25 MiB`, `release/partial-sea-view-itch.zip` (`3.00 MiB`, `index.html` at root)
+      - `AUDIT PASS [crazygames]`: `7` files, `8.02 MiB` total, `critical_gz=2.25 MiB`, `release/partial-sea-view-crazygames.zip` (`3.00 MiB`, `index.html` at root, SDK v3 script present only here)
+    - Playwright E2E (`workers: 1`): `11/11` PASS across `m3-analytics` (`3/3`), `m5-dressed` (`2/2`), `m6-release` (`4/4` including nested `/html/12345/` itch load, mocked + blocked CrazyGames SDK, `og-image.png` `1200x630`, and `?clip=1` 15s arc), and `smoke` (`2/2`, desktop `0 -> 100%` in `1.0m`, `[hammer-check]` `dist=2.4px`).
+    - Visually inspected: `public/og-image.png`, `m6-clip-mid.png`, `m6-clip-end.png`, and refined `m2-100pct.png`.
 
 ### 50-Seed Bot Balance Table
 
@@ -55,9 +70,9 @@ After tuning pass 2 (`CELL_HP 3/5/13/18`, `CELL_SCRAP 2/3/8/10`, costs `160/380/
 | slow | 50 | 0 | 194.4s | 253.1s | 351.7s | 301–391s | 5263/2670 | none |
 
 ## Next
-- Real-device `?perf` FPS check by Caner on his Mac (target `60 fps`) and phone (target `30 fps`) at `http://127.0.0.1:5173/?perf` (grey comparison: `http://127.0.0.1:5173/?grey=1`).
-- Optional polish note from `m2-100pct.png`: adjust Turkish tulip tea glass scale/tilt/opacity slightly if desired (currently looks a bit opaque/large in the bottom-right corner at 100%).
-- After Caner approves M5: begin **M6** (release builds for web, itch.io, CrazyGames adapter + final smoke checks; public deploy/push only after Caner's explicit yes).
+- Real-device `?perf` FPS check by Caner on his Mac (`60 fps` target) and phone (`30 fps` target) at `http://127.0.0.1:5173/?perf`.
+- Live publishing (when Caner is ready): follow `docs/RELEASE.md` for Cloudflare Pages / Workers Static Assets (free, no card), itch.io ZIP (`release/partial-sea-view-itch.zip`), and CrazyGames ZIP (`release/partial-sea-view-crazygames.zip`).
+- After Caner approves M6: begin **M7** (`?workers=1` night-patching workers A/B prototype).
 
 ## Known Problems
 - Headless Chromium FPS numbers are software-rendered (SwiftShader) and are not valid real-device benchmarks.

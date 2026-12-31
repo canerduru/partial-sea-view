@@ -195,11 +195,11 @@ function createTeaGlassMesh(dressed: boolean): THREE.Group {
     roughness: dressed ? 0.22 : 0.35,
   });
   const teaMat = new THREE.MeshStandardMaterial({
-    color: dressed ? 0x9b2210 : 0x8f4024,
+    color: dressed ? 0x8a1c0c : 0x8f4024,
     roughness: dressed ? 0.14 : 0.2,
     metalness: 0.05,
     transparent: true,
-    opacity: dressed ? 0.92 : 0.88,
+    opacity: dressed ? 0.82 : 0.88,
   });
   const rimMat = new THREE.MeshStandardMaterial({
     color: 0xf4f7fa,
@@ -217,7 +217,7 @@ function createTeaGlassMesh(dressed: boolean): THREE.Group {
 
   if (dressed) {
     const crimsonRim = new THREE.Mesh(
-      new THREE.TorusGeometry(0.098, 0.0045, 8, 28),
+      new THREE.TorusGeometry(0.098, 0.003, 8, 28),
       new THREE.MeshStandardMaterial({ color: 0xb8262c, roughness: 0.25 })
     );
     crimsonRim.rotation.x = Math.PI * 0.5;
@@ -498,7 +498,8 @@ export async function createSceneRenderer(
 
   // Evening Turkish tea glass perched on the balcony foreground corner (hidden until 100%).
   const teaGlass = createTeaGlassMesh(dressed);
-  teaGlass.position.set(0.68, -0.46, -1.35);
+  teaGlass.scale.setScalar(0.68);
+  teaGlass.position.set(0.58, -0.4, -1.38);
   teaGlass.rotation.set(0.08, -0.25, 0);
   teaGlass.visible = false;
   camera.add(teaGlass);
