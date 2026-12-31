@@ -57,6 +57,7 @@ interface DebugHandle {
   getState(): DebugStateSummary;
   getStats(): RenderStats | null;
   getWallScreenPoint(col: number, row: number): { x: number; y: number } | null;
+  getToolTipScreenPoint(): { x: number; y: number } | null;
   getAliveCells(): Array<{ col: number; row: number }>;
   /**
    * Test-only helper: advances idle/cooldown/swing ticks without altering damage
@@ -297,11 +298,30 @@ async function start(): Promise<void> {
     getStats: () => (lastStats ? { ...lastStats } : null),
     getWallScreenPoint: (col: number, row: number) =>
       renderer ? renderer.projectWallCellToScreen(col, row) : null,
+    getToolTipScreenPoint: () =>
+      renderer ? renderer.getToolTipScreenPoint() : null,
     getAliveCells: () =>
       sim.state.wall.cells
         .filter((c) => c.stage !== 'gone')
         .map((c) => ({ col: c.col, row: c.row })),
-    advanceCooldownForTest: (maxTicks = 60) => {
+    advanceCooldownForTest: (maxTicks = 80) => {
+      const fi = input.consumeFrameInput();
+      if (fi.triggerHit) {
+        audio.unlock();
+        latchedTrigger = true;
+      }
+      if (latchedTrigger && renderer && fi.pointerInside) {
+        const aim = renderer.raycastWall(fi.ndcX, fi.ndcY, sim.state.wall);
+        const startEvents = stepSim(sim, {
+          aimCol: aim ? aim.col : null,
+          aimRow: aim ? aim.row : null,
+          triggerHit: true,
+          holding: false,
+        });
+        latchedTrigger = false;
+        processEvents(startEvents);
+        renderer.stepPhysics(FIXED_DT);
+      }
       for (let i = 0; i < maxTicks; i += 1) {
         if (
           sim.state.swingPhase === 'idle' &&

@@ -40,6 +40,7 @@ interface DebugHandle {
   getState(): DebugStateSummary;
   getStats(): DebugStats | null;
   getWallScreenPoint(col: number, row: number): { x: number; y: number } | null;
+  getToolTipScreenPoint(): { x: number; y: number } | null;
   getAliveCells(): Array<{ col: number; row: number }>;
   advanceCooldownForTest(maxTicks?: number): void;
 }
@@ -93,11 +94,46 @@ test('desktop M2 full loop: feel, shop upgrades, FOR SALE, evening tea ending, i
   );
   expect(afterPlant!.totalHits).toBe(0);
 
+  // Verify the tool's striking head actually travels to a top-left brick (col=4, row=15) on impact.
+  const topLeftTarget = await page.evaluate(
+    () => (window as DebugWindow).__PSV_DEBUG__?.getWallScreenPoint(4, 15) ?? null
+  );
+  expect(topLeftTarget).not.toBeNull();
+  await page.mouse.move(topLeftTarget!.x, topLeftTarget!.y);
+  await page.mouse.click(topLeftTarget!.x, topLeftTarget!.y);
+  await page.waitForFunction(
+    () => {
+      const st = (window as DebugWindow).__PSV_DEBUG__?.getState();
+      return st !== undefined && st.totalHits >= 1;
+    },
+    undefined,
+    { timeout: 5_000 }
+  );
+  const tipAtImpact = await page.evaluate(
+    () => (window as DebugWindow).__PSV_DEBUG__?.getToolTipScreenPoint() ?? null
+  );
+  expect(tipAtImpact).not.toBeNull();
+  const impactDistPx = Math.hypot(
+    tipAtImpact!.x - topLeftTarget!.x,
+    tipAtImpact!.y - topLeftTarget!.y
+  );
+  console.log(
+    `[hammer-check] target=(${topLeftTarget!.x.toFixed(1)}, ${topLeftTarget!.y.toFixed(1)}) ` +
+      `tip=(${tipAtImpact!.x.toFixed(1)}, ${tipAtImpact!.y.toFixed(1)}) ` +
+      `dist=${impactDistPx.toFixed(1)}px`
+  );
+  expect(impactDistPx).toBeLessThan(90);
+  await page.screenshot({ path: 'test-results/m2-hammer-strike-topleft.png' });
+  await page.evaluate(() => {
+    (window as DebugWindow).__PSV_DEBUG__?.advanceCooldownForTest(80);
+  });
+
   let saved25 = false;
   let saved50 = false;
   let checkedFirstHit = false;
   let boughtAnyUpgrade = false;
   const skipped = new Set<string>();
+  const retryCounts = new Map<string, number>();
 
   async function tryBuyAffordableInShop(): Promise<void> {
     const shopToggle = page.locator('.shop-toggle-btn');
@@ -136,8 +172,6 @@ test('desktop M2 full loop: feel, shop upgrades, FOR SALE, evening tea ending, i
     );
     await page.mouse.move(pt.x, pt.y);
     await page.mouse.click(pt.x, pt.y);
-    // Wait briefly for pointerdown to latch, then advance swing/cooldown ticks via explicit test helper.
-    await page.waitForTimeout(25);
     await page.evaluate(() => {
       (window as DebugWindow).__PSV_DEBUG__?.advanceCooldownForTest(80);
     });
@@ -150,14 +184,14 @@ test('desktop M2 full loop: feel, shop upgrades, FOR SALE, evening tea ending, i
   const initialPrice = afterPlant!.housePrice;
 
   let guard = 0;
-  while (guard < 420) {
+  while (guard < 480) {
     guard += 1;
     const state = await page.evaluate(
       () => (window as DebugWindow).__PSV_DEBUG__?.getState() ?? null
     );
     if (!state) break;
 
-    if (!checkedFirstHit && state.totalHits > 0) {
+    if (!checkedFirstHit && state.brokenCells > 0) {
       await expect(page.locator('.opening-line')).toBeHidden();
       expect(state.totalScrapEarned).toBeGreaterThan(0);
       checkedFirstHit = true;
@@ -165,10 +199,12 @@ test('desktop M2 full loop: feel, shop upgrades, FOR SALE, evening tea ending, i
 
     if (!saved25 && state.seaViewPercent >= 25) {
       expect(state.housePrice).toBeGreaterThan(initialPrice);
+      await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => r())));
       await page.screenshot({ path: 'test-results/m2-25pct.png' });
       saved25 = true;
     }
     if (!saved50 && state.seaViewPercent >= 50) {
+      await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => r())));
       await page.screenshot({ path: 'test-results/m2-50pct.png' });
       saved50 = true;
     }
@@ -232,7 +268,14 @@ test('desktop M2 full loop: feel, shop upgrades, FOR SALE, evening tea ending, i
 
     if (!nextCell) break;
     const hitOk = await hitCell(nextCell.col, nextCell.row);
-    if (!hitOk) skipped.add(`${nextCell.col},${nextCell.row}`);
+    if (!hitOk) {
+      const key = `${nextCell.col},${nextCell.row}`;
+      const tries = (retryCounts.get(key) ?? 0) + 1;
+      retryCounts.set(key, tries);
+      if (tries >= 3) {
+        skipped.add(key);
+      }
+    }
   }
 
   const finalState = await page.evaluate(
@@ -306,7 +349,6 @@ test.describe('mobile viewport', () => {
       );
       if (pt && pt.x >= 4 && pt.x <= 386 && pt.y >= 4 && pt.y <= 840) {
         await page.touchscreen.tap(pt.x, pt.y);
-        await page.waitForTimeout(30);
         await page.evaluate(() => {
           (window as DebugWindow).__PSV_DEBUG__?.advanceCooldownForTest(80);
         });
@@ -330,6 +372,7 @@ test.describe('mobile viewport', () => {
     expect(shopBox!.height).toBeGreaterThanOrEqual(44);
     await page.locator('.shop-toggle-btn').tap();
     await expect(page.locator('.shop-drawer')).toBeVisible();
+    await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => r())));
     await page.screenshot({ path: 'test-results/m2-mobile.png' });
 
     expect(consoleErrors).toEqual([]);

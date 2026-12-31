@@ -56,6 +56,7 @@ export interface GameRenderer {
     alpha: number
   ): RenderStats;
   projectWallCellToScreen(col: number, row: number): { x: number; y: number };
+  getToolTipScreenPoint(): { x: number; y: number } | null;
   dispose(): void;
 }
 
@@ -438,8 +439,15 @@ export async function createSceneRenderer(
   const currentParallax = new THREE.Vector2(0, 0);
   const targetParallax = new THREE.Vector2(0, 0);
 
+  const TOOL_TIP_OFFSETS: Record<ToolId, THREE.Vector3> = {
+    hammer: new THREE.Vector3(0, 0.57, 0),
+    sledgehammer: new THREE.Vector3(0, 0.72, 0),
+    jackhammer: new THREE.Vector3(0, 0.56, -0.34),
+  };
+
   let width = 1;
   let height = 1;
+  let currentToolId: ToolId = 'hammer';
   let reduceShake = false;
   let eveningMode = false;
   let eveningBlend = 0;
@@ -453,6 +461,7 @@ export async function createSceneRenderer(
   canvas.addEventListener('webglcontextlost', onContextLost, false);
 
   function setActiveTool(toolId: ToolId): void {
+    currentToolId = toolId;
     hammerModel.visible = toolId === 'hammer' && !eveningMode;
     sledgeModel.visible = toolId === 'sledgehammer' && !eveningMode;
     jackModel.visible = toolId === 'jackhammer' && !eveningMode;
@@ -723,8 +732,59 @@ export async function createSceneRenderer(
   }
 
   const swingEuler = new THREE.Euler();
-  const swingQuat = new THREE.Quaternion();
+  const strikeHeadCam = new THREE.Vector3();
+  const strikeRigPos = new THREE.Vector3();
+  const strikeQuat = new THREE.Quaternion();
+  const windupHeadCam = new THREE.Vector3();
+  const windupRigPos = new THREE.Vector3();
+  const windupQuat = new THREE.Quaternion();
+  const rotatedTip = new THREE.Vector3();
+  const targetWorldTmp = new THREE.Vector3();
+  const targetCamTmp = new THREE.Vector3();
   const guletPos = new THREE.Vector3();
+
+  function computeToolStrikePose(
+    col: number,
+    row: number,
+    toolId: ToolId
+  ): void {
+    camera.updateMatrixWorld(true);
+    const cellCenter = wallMesh.getCellWorldCenter(col, row);
+    targetWorldTmp.set(cellCenter.x, cellCenter.y, wallBounds.extent.z);
+    targetCamTmp.copy(targetWorldTmp);
+    camera.worldToLocal(targetCamTmp);
+
+    const isHeavy = toolId === 'sledgehammer';
+    const isJack = toolId === 'jackhammer';
+    const zReach = isHeavy ? -1.86 : -1.78;
+    const scale = zReach / Math.min(-0.5, targetCamTmp.z);
+    strikeHeadCam.set(targetCamTmp.x * scale, targetCamTmp.y * scale, zReach);
+
+    const yaw = THREE.MathUtils.clamp(-strikeHeadCam.x * 0.42, -0.52, 0.45);
+    const roll = THREE.MathUtils.clamp(-strikeHeadCam.x * 0.38 + 0.22, -0.45, 0.72);
+    const pitch = isJack ? -0.18 : isHeavy ? -0.92 : -0.78;
+    swingEuler.set(pitch, yaw, roll);
+    strikeQuat.setFromEuler(swingEuler);
+
+    const tipOffset = TOOL_TIP_OFFSETS[toolId];
+    rotatedTip.copy(tipOffset).applyQuaternion(strikeQuat);
+    strikeRigPos.copy(strikeHeadCam).sub(rotatedTip);
+
+    // Poised wind-up pulls head up-back from the exact strike line.
+    swingEuler.set(
+      pitch + (isHeavy ? 1.38 : 1.12),
+      yaw - 0.16,
+      roll + 0.12
+    );
+    windupQuat.setFromEuler(swingEuler);
+    windupHeadCam.set(
+      strikeHeadCam.x + 0.16,
+      strikeHeadCam.y + 0.24,
+      strikeHeadCam.z + 0.3
+    );
+    rotatedTip.copy(tipOffset).applyQuaternion(windupQuat);
+    windupRigPos.copy(windupHeadCam).sub(rotatedTip);
+  }
 
   function render(
     prev: SimRenderSnapshot,
@@ -741,50 +801,68 @@ export async function createSceneRenderer(
       weakMat.opacity = 0.6 + Math.sin(elapsed * 5.2) * 0.28;
     }
 
-    // Tool animation: windup -> impact freeze jitter -> recover -> idle.
-    const tx = ((curr.swingTargetCol + 0.5) / initialWall.cols) * 2 - 1;
-    const ty = ((curr.swingTargetRow + 0.5) / initialWall.rows) * 2 - 1;
-    const isHeavy = curr.swingTool === 'sledgehammer';
-    const isJack = curr.swingTool === 'jackhammer';
+    // Ray-projected tool strike: tool head/tip hits the exact clicked brick.
+    const activeTool = curr.swingTool;
+    const isJack = activeTool === 'jackhammer';
 
     if (curr.impactFreezeTicks > 0 && !eveningMode) {
-      const jitter = isJack ? 0.035 : 0.018;
-      swingEuler.set(-0.82, tx * 0.34, 0.08);
-      swingQuat.setFromEuler(swingEuler);
-      hammerRig.quaternion.copy(hammerRestQuat).multiply(swingQuat);
+      computeToolStrikePose(
+        curr.swingTargetCol,
+        curr.swingTargetRow,
+        activeTool
+      );
+      const jitter = isJack ? 0.03 : 0.014;
+      hammerRig.quaternion.copy(strikeQuat);
       hammerRig.position.set(
-        hammerRestPos.x + tx * 0.44 + (Math.random() * 2 - 1) * jitter,
-        hammerRestPos.y + ty * 0.28 + (Math.random() * 2 - 1) * jitter,
-        hammerRestPos.z - (isHeavy ? 0.5 : 0.44)
+        strikeRigPos.x + (Math.random() * 2 - 1) * jitter,
+        strikeRigPos.y + (Math.random() * 2 - 1) * jitter,
+        strikeRigPos.z
       );
     } else if (curr.swingPhase === 'windup') {
+      computeToolStrikePose(
+        curr.swingTargetCol,
+        curr.swingTargetRow,
+        activeTool
+      );
       const u =
         prev.swingPhase === 'windup'
           ? lerp(prev.swingTimer, curr.swingTimer, t)
           : curr.swingTimer;
-      const ease = u * u;
-      swingEuler.set((isHeavy ? 0.62 : 0.46) * ease, -tx * 0.24 * ease, -0.08 * ease);
-      swingQuat.setFromEuler(swingEuler);
-      hammerRig.quaternion.copy(hammerRestQuat).multiply(swingQuat);
-      hammerRig.position.set(
-        hammerRestPos.x + tx * 0.14 * ease,
-        hammerRestPos.y + (0.06 + ty * 0.08) * ease,
-        hammerRestPos.z + (isHeavy ? 0.22 : 0.16) * ease
-      );
+      if (u < 0.72) {
+        const w = u / 0.72;
+        const easeOut = 1 - (1 - w) * (1 - w);
+        hammerRig.position.lerpVectors(hammerRestPos, windupRigPos, easeOut);
+        hammerRig.quaternion.slerpQuaternions(
+          hammerRestQuat,
+          windupQuat,
+          easeOut
+        );
+      } else {
+        const w = (u - 0.72) / 0.28;
+        const easeIn = w * w;
+        hammerRig.position.lerpVectors(windupRigPos, strikeRigPos, easeIn);
+        hammerRig.quaternion.slerpQuaternions(
+          windupQuat,
+          strikeQuat,
+          easeIn
+        );
+      }
     } else if (curr.swingPhase === 'recover') {
+      computeToolStrikePose(
+        curr.swingTargetCol,
+        curr.swingTargetRow,
+        activeTool
+      );
       const u =
         prev.swingPhase === 'recover'
           ? lerp(prev.swingTimer, curr.swingTimer, t)
           : curr.swingTimer;
       const easeOut = 1 - (1 - u) * (1 - u);
-      const inv = 1 - easeOut;
-      swingEuler.set((isHeavy ? -0.96 : -0.82) * inv, tx * 0.34 * inv, 0.08 * inv);
-      swingQuat.setFromEuler(swingEuler);
-      hammerRig.quaternion.copy(hammerRestQuat).multiply(swingQuat);
-      hammerRig.position.set(
-        hammerRestPos.x + tx * 0.44 * inv,
-        hammerRestPos.y + ty * 0.28 * inv,
-        hammerRestPos.z - (isHeavy ? 0.52 : 0.44) * inv
+      hammerRig.position.lerpVectors(strikeRigPos, hammerRestPos, easeOut);
+      hammerRig.quaternion.slerpQuaternions(
+        strikeQuat,
+        hammerRestQuat,
+        easeOut
       );
     } else {
       hammerRig.position.set(
@@ -836,6 +914,22 @@ export async function createSceneRenderer(
     };
   }
 
+  function getToolTipScreenPoint(): { x: number; y: number } | null {
+    if (eveningMode || !hammerRig.visible) {
+      return null;
+    }
+    camera.updateMatrixWorld(true);
+    hammerRig.updateMatrixWorld(true);
+    const worldTip = TOOL_TIP_OFFSETS[currentToolId].clone();
+    worldTip.applyMatrix4(hammerRig.matrixWorld);
+    worldTip.project(camera);
+    const rect = canvas.getBoundingClientRect();
+    return {
+      x: rect.left + (worldTip.x * 0.5 + 0.5) * rect.width,
+      y: rect.top + (-worldTip.y * 0.5 + 0.5) * rect.height,
+    };
+  }
+
   function dispose(): void {
     canvas.removeEventListener('webglcontextlost', onContextLost);
     wallMesh.dispose();
@@ -876,6 +970,7 @@ export async function createSceneRenderer(
     updateParallax,
     render,
     projectWallCellToScreen,
+    getToolTipScreenPoint,
     dispose,
   };
 }
