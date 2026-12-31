@@ -4,7 +4,7 @@
 - **M0 (`578a56e`)**: Git repo, Vite/TS/Vitest/Playwright scaffold, pure 60 Hz sim, standalone/noop adapters, `?perf` overlay.
 - **M1 (`14dfe60`, `86e8b0e`, `605523b`)**: Full grey blockout (`blockout.glb`, 9,279 tris, zero Blender warnings), 32x20 breakable wall, gravity-aware support collapse, Rapier debris pool, foreground/hole raycast occlusion, 9 logic bugs resolved, and layout locked in `docs/LAYOUT.md`.
 - **M2 (`745a07e`, `2534c16`, `b0716c7`)**: Feel, Web Audio sound, scrap economy, 4-tier `FOR SALE`, Rıza's Hardware (3 tools + 2 passives), weak spots, 3 contractor surprises, evening sunset + tea glass endings, 50-seed balance bots, and ray-projected exact tool-head targeting (`0.8–7.6 px` on `(4, 15)`).
-- **M3 (analytics, privacy consent, privacy page, `?debug=events`, `docs/ANALYTICS.md`)**:
+- **M3 (`f98588a`, `2b36d78`, `0006a41`) — Analytics, privacy consent, `privacy.html`, `?debug=events`, `docs/ANALYTICS.md`:**
   - Installed `posthog-js` (MIT) and logged in `docs/CREDITS.md`; added `.env.example` (no real keys committed).
   - Implemented `src/analytics/types.ts`, `noop.ts`, `sessionTracker.ts` (1-second FPS buckets, milestone dedupe, single `session_end`), and lazy `posthog.ts`:
     - Dynamic `import('posthog-js')` called strictly after `game_ready` (first hit possible). Code-split cleanly into its own lazy chunk (`dist/assets/module-*.js`: `346.22 kB` raw / `118.32 kB` gzip).
@@ -22,6 +22,21 @@
     - `npm run build:web` passed in 285 ms: initial critical JS `1,852.71 kB` gzip + `blockout.glb` `90.4 kB` gzip (~`1.94 MB` before first hit; lazy PostHog chunk `118.32 kB` gzip loaded only after ready). `public/privacy.html` `5.4 kB`.
     - `npm run test:e2e` passed (`5/5` Playwright Chromium tests): `privacy.html` HTTP 200, consent bar + implicit No on first hit + `?debug=events` + `Stats` toggle, blocked PostHog + throwing `localStorage` full resilience, desktop M2 full 0->100% loop (`dist=4.7px` top-left hammer tip), and mobile `390x844` (`4.7s`). Zero console errors or warnings.
     - Visually inspected `m3-consent.png`, `m3-debug-events.png`, and updated `m2-mobile.png`.
+- **M5 (dressed Aegean art, GLSL shaders, `?grey=1` comparison, budget verification)**:
+  - Created headless Blender dressed generator `tools/blender/dress_scene.py` exporting `public/assets/scene.glb` (`40,033` tris, `30` vertex-color batched primitives, `2,243.9 kB` raw / `511.2 KiB` gzip, zero Blender warnings). Preserves all 12 object names, bounds, and `ANCHOR_*` empties from `docs/LAYOUT.md`.
+  - Fixed `reference/target-look.png` issues: real `0.88 m` recessed interior rooms + pleated curtains behind dark Aegean sliding glass doors (`0x163444`, opacity `0.56`), refined bougainvillea strictly left of `x <= -0.74` at `z ~ -1.60`, refined gloved hand/forearm + chamfered octagonal steel hammer head at `(0, 0.57, 0)`.
+  - Ported procedural GLSL shaders into `src/render/shaders/`:
+    - `sky.ts`: camera-centered sky dome with drifting cumulus clouds (`5` desktop / `3` mobile octaves) and morning-to-golden-amber sunset transition.
+    - `sea.ts`: brightened turquoise sand shallows, deep jewel-blue Aegean sea, posidonia meadows, shore foam, whitecaps, Fresnel sky reflection, sun sparkle, aerial haze, and sunset tint (`8` desktop / `4` mobile wave octaves, 3-octave FBM).
+    - `surface.ts`: world-space PBR surfaces via `MeshStandardMaterial.onBeforeCompile` for vertex-color batched groups (`m_plaster`, `m_concrete`, `m_metal`, `m_cloth`, `m_wood`, `m_foliage`, `m_sand`, `m_leather`) plus dedicated `glass`, `steel`, `hull`, `sail`, `isl`. Includes hollow terracotta brick ribs inside the wall shader (zero extra draw calls) and optimized 3-octave desktop / 2-octave mobile FBM.
+  - Dressed `wallMesh.ts` (sealed edge cells, `1.065x` intact scale), `debris.ts`, `particles.ts`, `sledgehammer`, `jackhammer`, and Turkish tulip tea glass (`ince belli` + crimson-rimmed saucer + teaspoon). Centered hero gulet in the evening sunset frame. Added `visualStrikeFrames` + `getLastImpactToolTipScreenPoint()` so slow frames never drop the impact pose. Kept `?grey=1` loading `blockout.glb`.
+  - **Verified**:
+    - `npm run typecheck`: PASS (`0` errors).
+    - `npm test`: PASS (`20/20` Vitest tests across `wall`, `economy`, `sim`, `analytics`, and `bots` 150 runs).
+    - `npm run build:web`: PASS — critical initial download `index.html` `0.4 KiB` + `index.css` `2.1 KiB` + `index.js` `1,791.7 KiB` + `scene.glb` `511.2 KiB` = **`~2.31 MiB` gzipped** (target `5 MB`, hard limit `20 MB`). Lazy `posthog-js` chunk: `114.5 KiB` gzipped.
+    - Playwright E2E (`workers: 1`, `0` console errors, `0` warnings): `7/7` PASS (`m3-analytics` `3/3`, `m5-dressed` desktop `17.2–31.8s` & mobile `6.1–11.4s`, `smoke` mobile `13.3–20.8s`, and streamlined `smoke` desktop `0 -> 100%` in `54.1s` with `[hammer-check]` `dist=3.8px`).
+    - Budgets (headless Chromium): desktop `1280x720` `88,802–96,248` tris (`<= 350,000`) / `68–74` draw calls (`<= 150`); mobile `390x844` `84,289` tris (`<= 150,000`) / `67` draw calls (`<= 80`).
+    - Visually inspected: `m5-grey-compare.png`, `m5-dressed-0pct.png`, `m5-dressed-35pct.png`, `m2-hammer-strike-topleft.png`, `m2-25pct.png`, `m2-50pct.png`, `m2-100pct.png`, `m5-dressed-mobile.png`.
 
 ### 50-Seed Bot Balance Table
 
@@ -40,18 +55,19 @@ After tuning pass 2 (`CELL_HP 3/5/13/18`, `CELL_SCRAP 2/3/8/10`, costs `160/380/
 | slow | 50 | 0 | 194.4s | 253.1s | 351.7s | 301–391s | 5263/2670 | none |
 
 ## Next
-- Let Caner test `http://127.0.0.1:5173/?debug=events` and `http://127.0.0.1:5173/privacy.html` locally (and optionally connect a PostHog Cloud EU key in `.env.local` using `docs/ANALYTICS.md`).
-- After OK: begin **M4** (grey playtest with 5–10 real people, record where each quits and why), then **M5** (Blender art dressing, baked light, sea shader, one asset at a time).
+- Real-device `?perf` FPS check by Caner on his Mac (target `60 fps`) and phone (target `30 fps`) at `http://127.0.0.1:5173/?perf` (grey comparison: `http://127.0.0.1:5173/?grey=1`).
+- Optional polish note from `m2-100pct.png`: adjust Turkish tulip tea glass scale/tilt/opacity slightly if desired (currently looks a bit opaque/large in the bottom-right corner at 100%).
+- After Caner approves M5: begin **M6** (release builds for web, itch.io, CrazyGames adapter + final smoke checks; public deploy/push only after Caner's explicit yes).
 
 ## Known Problems
 - Headless Chromium FPS numbers are software-rendered (SwiftShader) and are not valid real-device benchmarks.
 - WebKit E2E and real-device performance (Mac and phone) have not been tested yet.
 - Audio playback is verified by code/API safety; human ear tuning of volumes/frequencies is needed during Caner's live playtest.
-- In M2 the gulet had already sailed past the opening in `m2-100pct.png` (it wraps cleanly behind the wings); optionally lock/spawn a fresh gulet pass when `ending_reached` fires during polish.
-- Cloudflare deploy is intentionally deferred per Caner's request.
+- Cloudflare deploy and GitHub push are intentionally deferred (local `main` only).
 
 ## Decisions
-- Keep all geometry strictly greyscale through M4 playtest (except warm golden-amber evening light + subtle tea glass accent at 100% and subtle amber weak-spot ring) until Caner approves fun and starts M5 Blender art.
+- Batch dressed GLB materials by shader kind using Blender corner vertex colors (`51 -> 30` primitives) to keep mobile draw calls cleanly under `80` (`67`) with identical colors and shaders.
+- Keep `?grey=1` loading `public/assets/blockout.glb` for exact side-by-side layout/art comparisons.
 - Limit Rıza's Hardware strictly to 3 tools and 2 passives per `PROMPT.md`.
 - Incorporate 3 `@gognaa` ideas cleanly: frontier weak spots, collapse/tool power spikes, and 3 hidden contractor surprises (2 styrofoam pockets + 1 copper pipe).
-- All third-party dependencies remain logged in `docs/CREDITS.md`; zero external audio/texture files added in M2.
+- All third-party dependencies remain logged in `docs/CREDITS.md`; zero external audio/texture files added in M5 (all textures procedural GLSL).

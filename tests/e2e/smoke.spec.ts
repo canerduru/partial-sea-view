@@ -41,6 +41,7 @@ interface DebugHandle {
   getStats(): DebugStats | null;
   getWallScreenPoint(col: number, row: number): { x: number; y: number } | null;
   getToolTipScreenPoint(): { x: number; y: number } | null;
+  getLastImpactToolTipScreenPoint(): { x: number; y: number } | null;
   getAliveCells(): Array<{ col: number; row: number }>;
   advanceCooldownForTest(maxTicks?: number): void;
 }
@@ -52,7 +53,7 @@ type DebugWindow = Window & {
 test('desktop M2 full loop: feel, shop upgrades, FOR SALE, evening tea ending, interest', async ({
   page,
 }) => {
-  test.setTimeout(180_000);
+  test.setTimeout(300_000);
   await page.setViewportSize({ width: 1280, height: 720 });
 
   const consoleErrors: string[] = [];
@@ -101,25 +102,28 @@ test('desktop M2 full loop: feel, shop upgrades, FOR SALE, evening tea ending, i
   expect(topLeftTarget).not.toBeNull();
   await page.mouse.move(topLeftTarget!.x, topLeftTarget!.y);
   await page.mouse.click(topLeftTarget!.x, topLeftTarget!.y);
-  await page.waitForFunction(
+  // Read tip recorded on the real rendered impact frame so slow SwiftShader IPC never misses contact.
+  const impactHandle = await page.waitForFunction(
     () => {
-      const st = (window as DebugWindow).__PSV_DEBUG__?.getState();
-      return st !== undefined && st.totalHits >= 1;
+      const dbg = (window as DebugWindow).__PSV_DEBUG__;
+      const st = dbg?.getState();
+      if (!dbg || !st || st.totalHits < 1) return null;
+      const tip = dbg.getLastImpactToolTipScreenPoint();
+      return tip ? { tip, swingPhase: st.swingPhase } : null;
     },
     undefined,
-    { timeout: 5_000 }
+    { timeout: 5_000, polling: 'raf' }
   );
-  const tipAtImpact = await page.evaluate(
-    () => (window as DebugWindow).__PSV_DEBUG__?.getToolTipScreenPoint() ?? null
-  );
-  expect(tipAtImpact).not.toBeNull();
+  const impactData = await impactHandle.jsonValue();
+  expect(impactData).not.toBeNull();
+  const tipAtImpact = impactData!.tip;
   const impactDistPx = Math.hypot(
-    tipAtImpact!.x - topLeftTarget!.x,
-    tipAtImpact!.y - topLeftTarget!.y
+    tipAtImpact.x - topLeftTarget!.x,
+    tipAtImpact.y - topLeftTarget!.y
   );
   console.log(
-    `[hammer-check] target=(${topLeftTarget!.x.toFixed(1)}, ${topLeftTarget!.y.toFixed(1)}) ` +
-      `tip=(${tipAtImpact!.x.toFixed(1)}, ${tipAtImpact!.y.toFixed(1)}) ` +
+    `[hammer-check] phase=${impactData!.swingPhase} target=(${topLeftTarget!.x.toFixed(1)}, ${topLeftTarget!.y.toFixed(1)}) ` +
+      `tip=(${tipAtImpact.x.toFixed(1)}, ${tipAtImpact.y.toFixed(1)}) ` +
       `dist=${impactDistPx.toFixed(1)}px`
   );
   expect(impactDistPx).toBeLessThan(90);
@@ -158,27 +162,28 @@ test('desktop M2 full loop: feel, shop upgrades, FOR SALE, evening tea ending, i
   }
 
   async function hitCell(col: number, row: number): Promise<boolean> {
-    const pt = await page.evaluate(
-      ({ c, r }) =>
-        (window as DebugWindow).__PSV_DEBUG__?.getWallScreenPoint(c, r) ?? null,
+    const pre = await page.evaluate(
+      ({ c, r }) => {
+        const dbg = (window as DebugWindow).__PSV_DEBUG__;
+        if (!dbg) return null;
+        return {
+          pt: dbg.getWallScreenPoint(c, r),
+          beforeHits: dbg.getState().totalHits,
+        };
+      },
       { c: col, r: row }
     );
-    if (!pt || pt.x < 4 || pt.x > 1276 || pt.y < 4 || pt.y > 716) {
+    if (!pre?.pt || pre.pt.x < 4 || pre.pt.x > 1276 || pre.pt.y < 4 || pre.pt.y > 716) {
       return false;
     }
 
-    const beforeHits = await page.evaluate(
-      () => (window as DebugWindow).__PSV_DEBUG__?.getState().totalHits ?? 0
-    );
-    await page.mouse.move(pt.x, pt.y);
-    await page.mouse.click(pt.x, pt.y);
-    await page.evaluate(() => {
-      (window as DebugWindow).__PSV_DEBUG__?.advanceCooldownForTest(80);
+    await page.mouse.click(pre.pt.x, pre.pt.y);
+    const afterHits = await page.evaluate(() => {
+      const dbg = (window as DebugWindow).__PSV_DEBUG__;
+      dbg?.advanceCooldownForTest(80);
+      return dbg?.getState().totalHits ?? 0;
     });
-    const afterHits = await page.evaluate(
-      () => (window as DebugWindow).__PSV_DEBUG__?.getState().totalHits ?? 0
-    );
-    return afterHits > beforeHits;
+    return afterHits > pre.beforeHits;
   }
 
   const initialPrice = afterPlant!.housePrice;
