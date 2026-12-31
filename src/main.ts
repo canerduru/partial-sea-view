@@ -9,7 +9,9 @@ import { createPlatform } from './platform';
 import { createSceneRenderer, type RenderStats } from './render/renderer';
 import { DEFAULT_SEED, FIXED_DT, MAX_FRAME_DT } from './sim/balance';
 import {
+  canBuyUpgrade,
   computeHouseListing,
+  isUpgradeOwned,
   type EndingPhase,
   type ListingTierId,
   type PassiveId,
@@ -531,8 +533,50 @@ async function start(): Promise<void> {
     }
   };
 
+  const handleKeyDown = (event: KeyboardEvent): void => {
+    if (
+      clipMode ||
+      sim.state.economy.endingPhase !== 'playing' ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.altKey
+    ) {
+      return;
+    }
+    const key = event.key.toLowerCase();
+    if (key === 'b') {
+      hud.toggleShop();
+      return;
+    }
+    if (key === '1') {
+      audio.unlock();
+      processEvents(selectTool(sim, 'hammer'));
+      syncHud();
+      return;
+    }
+    const map: Record<string, { id: UpgradeId; isTool: boolean }> = {
+      '2': { id: 'sledgehammer', isTool: true },
+      '3': { id: 'jackhammer', isTool: true },
+      '4': { id: 'heavy_head', isTool: false },
+      '5': { id: 'salvage_bonus', isTool: false },
+    };
+    const slot = map[key];
+    if (!slot) return;
+    audio.unlock();
+    if (isUpgradeOwned(sim.state.economy, slot.id)) {
+      if (slot.isTool) {
+        processEvents(selectTool(sim, slot.id as ToolId));
+        syncHud();
+      }
+    } else if (canBuyUpgrade(sim.state.economy, slot.id)) {
+      processEvents(purchaseUpgrade(sim, slot.id));
+      syncHud();
+    }
+  };
+
   window.addEventListener('error', handleError);
   window.addEventListener('unhandledrejection', handleRejection);
+  window.addEventListener('keydown', handleKeyDown);
   document.addEventListener('visibilitychange', handleVisibility);
   window.addEventListener('pagehide', sendSessionEnd);
 
@@ -624,6 +668,7 @@ async function start(): Promise<void> {
     window.removeEventListener('resize', handleResize);
     window.removeEventListener('error', handleError);
     window.removeEventListener('unhandledrejection', handleRejection);
+    window.removeEventListener('keydown', handleKeyDown);
     document.removeEventListener('visibilitychange', handleVisibility);
     window.removeEventListener('pagehide', sendSessionEnd);
     input.dispose();

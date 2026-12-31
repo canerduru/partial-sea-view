@@ -40,6 +40,7 @@ export interface Translations {
   copperPipeToast: (bonus: number) => string;
   dayLabel: (day: number) => string;
   nightLabel: (day: number) => string;
+  workerCountLabel: (count: number) => string;
   confiscatedLabel: (seconds: number) => string;
   workerStrikeToast: (strike: 1 | 2 | 3, scrapLost: number) => string;
   workerArrivedToast: string;
@@ -98,6 +99,7 @@ const EN: Translations = {
   copperPipeToast: (bonus) => `Loose copper pipe! +${bonus} scrap`,
   dayLabel: (day) => `Day ${day}`,
   nightLabel: (day) => `Night ${day}...`,
+  workerCountLabel: (count) => (count === 1 ? '1 worker' : `${count} workers`),
   confiscatedLabel: (s) => `Tool confiscated: ${s}s`,
   workerStrikeToast: (strike, scrapLost) =>
     strike === 1
@@ -189,6 +191,7 @@ const TR: Translations = {
   copperPipeToast: (bonus) => `Bakır boru çıktı! +${bonus} hurda`,
   dayLabel: (day) => `Gün ${day}`,
   nightLabel: (day) => `Gece ${day}...`,
+  workerCountLabel: (count) => `${count} işçi`,
   confiscatedLabel: (s) => `Alete el konuldu: ${s}sn`,
   workerStrikeToast: (strike, scrapLost) =>
     strike === 1

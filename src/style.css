@@ -39,6 +39,7 @@ body {
 .hud-root.is-clip-mode .hud-top-right,
 .hud-root.is-clip-mode .consent-bar,
 .hud-root.is-clip-mode .shop-drawer,
+.hud-root.is-clip-mode .quick-shop-bar,
 .hud-root.is-clip-mode .tap-hint,
 .hud-root.is-clip-mode .ending-card {
   display: none !important;
@@ -247,12 +248,34 @@ body {
 
 .shop-badge-dot {
   position: absolute;
-  top: 4px;
-  right: 4px;
-  width: 9px;
-  height: 9px;
+  top: -5px;
+  right: -5px;
+  min-width: 19px;
+  height: 19px;
+  padding: 0 5px;
   border-radius: 999px;
   background: #dc2626;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 19px;
+  text-align: center;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+}
+
+.shop-toggle-btn.has-affordable {
+  border-color: #f59e0b;
+  box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.45);
+  animation: shop-pulse 1.5s ease-in-out infinite;
+}
+
+@keyframes shop-pulse {
+  0%, 100% {
+    box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.32);
+  }
+  50% {
+    box-shadow: 0 0 0 4px rgba(245, 158, 11, 0.72);
+  }
 }
 
 .shop-drawer {
@@ -346,7 +369,7 @@ body {
 
 .tap-hint {
   position: fixed;
-  bottom: max(18px, env(safe-area-inset-bottom));
+  bottom: max(68px, calc(env(safe-area-inset-bottom) + 60px));
   left: 50%;
   transform: translateX(-50%);
   padding: 8px 16px;
@@ -359,9 +382,118 @@ body {
   z-index: 1;
 }
 
+.quick-shop-bar {
+  position: fixed;
+  bottom: max(10px, env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: min(96vw, 720px);
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  gap: 6px;
+  padding: 4px;
+  border-radius: 12px;
+  background: rgba(15, 20, 26, 0.76);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(6px);
+  overflow-x: auto;
+  scrollbar-width: none;
+  pointer-events: auto;
+  z-index: 6;
+}
+
+.quick-shop-bar::-webkit-scrollbar {
+  display: none;
+}
+
+.quick-slot-btn {
+  position: relative;
+  min-height: 44px;
+  padding: 4px 10px 7px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(30, 38, 48, 0.88);
+  color: #e2e8f0;
+  font-size: 11px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  overflow: hidden;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.quick-slot-btn:disabled {
+  cursor: default;
+  opacity: 0.72;
+}
+
+.quick-slot-btn.is-affordable {
+  background: #fef3c7;
+  color: #1c1917;
+  border-color: #f59e0b;
+  box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.45);
+  animation: shop-pulse 1.5s ease-in-out infinite;
+}
+
+.quick-slot-btn.is-equipped {
+  background: #f8fafc;
+  color: #0f172a;
+  border-color: #38bdf8;
+  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.42);
+}
+
+.quick-slot-btn.is-owned {
+  background: rgba(20, 42, 34, 0.88);
+  color: #a7f3d0;
+  border-color: rgba(52, 211, 153, 0.4);
+}
+
+.quick-key {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 17px;
+  height: 17px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.14);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.quick-slot-btn.is-affordable .quick-key,
+.quick-slot-btn.is-equipped .quick-key {
+  background: rgba(15, 23, 42, 0.12);
+}
+
+.quick-name {
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.quick-status {
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.9;
+}
+
+.quick-progress {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 3px;
+  width: 0%;
+  background: #f59e0b;
+  transition: width 120ms linear;
+}
+
 .toast-stack {
   position: fixed;
-  bottom: 72px;
+  bottom: 114px;
   left: 50%;
   transform: translateX(-50%);
   display: flex;

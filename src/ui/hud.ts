@@ -13,7 +13,6 @@ import {
   canBuyUpgrade,
   computeHouseListing,
   getUpgradeCost,
-  hasAnyAffordableUpgrade,
   isUpgradeOwned,
   type EconomyState,
   type ToolId,
@@ -40,6 +39,7 @@ export interface HudController {
   setLoading(loading: boolean): void;
   setClipMode(enabled: boolean): void;
   setLocale(text: Translations): void;
+  toggleShop(): void;
   update(
     seaViewPercent: number,
     totalHits: number,
@@ -77,6 +77,7 @@ export function createHud(
   let lastPrice = -1;
   let lastScrap = -1;
   let lastShopKey = '';
+  let lastQuickKey = '';
   let lastEndingPhase = '';
 
   const root = document.createElement('div');
@@ -246,6 +247,11 @@ export function createHud(
   toastStack.className = 'toast-stack';
   root.appendChild(toastStack);
 
+  // Effortless 1-click quick-buy / quick-equip bar (keys 1-5).
+  const quickShopBar = document.createElement('div');
+  quickShopBar.className = 'quick-shop-bar';
+  root.appendChild(quickShopBar);
+
   // Ending overlay (choice -> result + full game interest).
   const endingCard = document.createElement('div');
   endingCard.className = 'ending-card hidden';
@@ -270,10 +276,97 @@ export function createHud(
     consentPrivacyLink.textContent = text.privacyLink;
     privacySettingsLink.textContent = text.privacyLink;
     lastShopKey = '';
+    lastQuickKey = '';
     lastEndingPhase = '';
     lastDisplayPct = -1;
     lastPrice = -1;
     lastScrap = -1;
+  }
+
+  function renderQuickBar(economy: EconomyState): void {
+    const key = JSON.stringify({
+      scrap: economy.scrap,
+      active: economy.activeTool,
+      tools: economy.ownedTools,
+      passives: economy.ownedPassives,
+      lang: text.title,
+    });
+    if (key === lastQuickKey) return;
+    lastQuickKey = key;
+    quickShopBar.innerHTML = '';
+
+    type QuickSlot = {
+      keyNum: string;
+      id: ToolId | UpgradeId;
+      isTool: boolean;
+      label: string;
+    };
+
+    const slots: QuickSlot[] = [
+      { keyNum: '1', id: 'hammer', isTool: true, label: text.toolNames.hammer },
+      { keyNum: '2', id: 'sledgehammer', isTool: true, label: text.toolNames.sledgehammer },
+      { keyNum: '3', id: 'jackhammer', isTool: true, label: text.toolNames.jackhammer },
+      { keyNum: '4', id: 'heavy_head', isTool: false, label: text.upgradeNames.heavy_head },
+      { keyNum: '5', id: 'salvage_bonus', isTool: false, label: text.upgradeNames.salvage_bonus },
+    ];
+
+    for (const slot of slots) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'quick-slot-btn';
+      btn.dataset.quickId = slot.id;
+
+      const keyBadge = document.createElement('span');
+      keyBadge.className = 'quick-key';
+      keyBadge.textContent = slot.keyNum;
+
+      const nameEl = document.createElement('span');
+      nameEl.className = 'quick-name';
+      nameEl.textContent = slot.label;
+
+      const statusEl = document.createElement('span');
+      statusEl.className = 'quick-status';
+
+      const progressEl = document.createElement('span');
+      progressEl.className = 'quick-progress';
+
+      if (slot.id === 'hammer') {
+        const equipped = economy.activeTool === 'hammer';
+        btn.classList.add(equipped ? 'is-equipped' : 'is-owned');
+        statusEl.textContent = equipped ? '●' : text.equipLabel;
+        btn.addEventListener('click', () => callbacks.onEquipTool('hammer'));
+      } else {
+        const uid = slot.id as UpgradeId;
+        const owned = isUpgradeOwned(economy, uid);
+        if (owned) {
+          if (slot.isTool) {
+            const toolId = uid as ToolId;
+            const equipped = economy.activeTool === toolId;
+            btn.classList.add(equipped ? 'is-equipped' : 'is-owned');
+            statusEl.textContent = equipped ? '●' : text.equipLabel;
+            btn.addEventListener('click', () => callbacks.onEquipTool(toolId));
+          } else {
+            btn.classList.add('is-owned');
+            btn.disabled = true;
+            statusEl.textContent = '✓';
+          }
+        } else {
+          const cost = getUpgradeCost(uid);
+          const affordable = canBuyUpgrade(economy, uid);
+          const pct = Math.min(100, (economy.scrap / Math.max(1, cost)) * 100);
+          progressEl.style.width = `${pct.toFixed(0)}%`;
+          statusEl.textContent = `${cost}`;
+          btn.disabled = !affordable;
+          if (affordable) {
+            btn.classList.add('is-affordable');
+          }
+          btn.addEventListener('click', () => callbacks.onBuyUpgrade(uid));
+        }
+      }
+
+      btn.append(keyBadge, nameEl, statusEl, progressEl);
+      quickShopBar.appendChild(btn);
+    }
   }
 
   function renderShop(economy: EconomyState): void {
@@ -480,8 +573,14 @@ export function createHud(
     loadingEl.classList.toggle('hidden', !loading);
     leftStack.classList.toggle('hidden', loading);
     topRight.classList.toggle('hidden', loading);
+    quickShopBar.classList.toggle('hidden', loading);
     openingEl.classList.toggle('hidden', loading);
     hintEl.classList.toggle('hidden', loading);
+  }
+
+  function toggleShop(): void {
+    shopOpen = !shopOpen;
+    shopDrawer.classList.toggle('hidden', !shopOpen);
   }
 
   function setLocale(next: Translations): void {
@@ -537,21 +636,39 @@ export function createHud(
     statsBtn.textContent = consent === 'granted' ? text.statsOn : text.statsOff;
     statsBtn.classList.toggle('hidden', isPortal);
     consentBar.classList.toggle('hidden', !showConsentPrompt);
+    const affordableCount = (
+      ['heavy_head', 'salvage_bonus', 'sledgehammer', 'jackhammer'] as UpgradeId[]
+    ).filter((id) => canBuyUpgrade(economy, id)).length;
+    shopDot.textContent = affordableCount > 0 ? `${affordableCount}` : '';
     shopDot.classList.toggle(
       'hidden',
-      economy.endingPhase !== 'playing' || !hasAnyAffordableUpgrade(economy)
+      economy.endingPhase !== 'playing' || affordableCount === 0
+    );
+    shopToggleBtn.classList.toggle(
+      'has-affordable',
+      economy.endingPhase === 'playing' && affordableCount > 0
     );
     shopToggleBtn.classList.toggle('hidden', economy.endingPhase !== 'playing');
+    quickShopBar.classList.toggle(
+      'hidden',
+      loadingEl.classList.contains('hidden') === false ||
+        economy.endingPhase !== 'playing'
+    );
 
     renderShop(economy);
+    renderQuickBar(economy);
     renderEnding(economy);
 
     if (workers && workers.enabled && economy.endingPhase === 'playing') {
       workerChip.classList.remove('hidden');
-      workerDayLabel.textContent =
+      const baseDay =
         workers.phase === 'night_patch'
           ? text.nightLabel(workers.dayNumber)
           : text.dayLabel(workers.dayNumber);
+      workerDayLabel.textContent =
+        workers.workers.length > 0
+          ? `${baseDay} · ${text.workerCountLabel(workers.workers.length)}`
+          : baseDay;
       const conf = Math.ceil(workers.confiscatedSeconds);
       if (conf > 0) {
         workerSubLabel.textContent = text.confiscatedLabel(conf);
@@ -600,6 +717,7 @@ export function createHud(
     setLoading,
     setClipMode,
     setLocale,
+    toggleShop,
     update,
     showToast,
     dispose,
