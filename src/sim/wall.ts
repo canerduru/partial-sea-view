@@ -735,17 +735,21 @@ export function forceBreakAllCells(wall: WallState): WallEvent[] {
   return events;
 }
 
+export interface PlannedPatchCell {
+  index: number;
+  col: number;
+  row: number;
+}
+
 /**
- * Night patch builder (M7 ?workers=1).
- * Restores at most floor(openedThisDay * maxPatchFractionOfDay) gone cells as
- * cheap single-hit patch_brick (2x plaster scrap), anchored directly to the
- * bottom slab, side walls, or an already-alive neighbor so no brick floats.
+ * Plans bottom-up, strictly supported night patch bricks WITHOUT mutating wall state.
+ * Ordered lowest-row first, left-to-right so workers lay masonry courses realistically.
  */
-export function applyNightPatches(
+export function planNightPatches(
   wall: WallState,
   openedThisDay: number,
   rng: SeededRng
-): number[] {
+): PlannedPatchCell[] {
   const budget = Math.floor(
     Math.max(0, openedThisDay) * WORKERS.maxPatchFractionOfDay
   );
@@ -753,10 +757,13 @@ export function applyNightPatches(
     return [];
   }
 
-  const patchedIndices: number[] = [];
   const { cols, rows, cells } = wall;
+  const virtualAlive = new Uint8Array(cells.length);
+  for (const c of cells) {
+    virtualAlive[c.index] = c.stage !== 'gone' ? 1 : 0;
+  }
 
-  function hasLiveNeighbor(col: number, row: number): boolean {
+  function hasVirtualSupport(col: number, row: number): boolean {
     if (row === 0 || col === 0 || col === cols - 1) {
       return true;
     }
@@ -770,18 +777,21 @@ export function applyNightPatches(
       const nc = col + dc;
       const nr = row + dr;
       if (!inBounds(cols, rows, nc, nr)) continue;
-      const neighbor = cells[cellIndex(cols, nc, nr)];
-      if (neighbor && neighbor.stage !== 'gone') {
+      if (virtualAlive[cellIndex(cols, nc, nr)] === 1) {
         return true;
       }
     }
     return false;
   }
 
+  const planned: PlannedPatchCell[] = [];
   for (let i = 0; i < budget; i += 1) {
     const candidates: WallCell[] = [];
     for (const cell of cells) {
-      if (cell.stage === 'gone' && hasLiveNeighbor(cell.col, cell.row)) {
+      if (
+        virtualAlive[cell.index] === 0 &&
+        hasVirtualSupport(cell.col, cell.row)
+      ) {
         candidates.push(cell);
       }
     }
@@ -789,26 +799,61 @@ export function applyNightPatches(
       break;
     }
 
-    // Prefer lowest supported rows first so patches grow naturally from the slab up.
+    // Prefer lowest supported rows first so masonry builds upward from the slab.
     let minRow = candidates[0]!.row;
     for (const c of candidates) {
       if (c.row < minRow) minRow = c.row;
     }
     const band = candidates.filter((c) => c.row <= minRow + 1);
     const chosen = band[Math.floor(rng.next() * band.length)]!;
-
-    chosen.material = 'patch_brick';
-    chosen.hp = CELL_HP.patch_brick;
-    chosen.maxHp = CELL_HP.patch_brick;
-    chosen.stage = 'intact';
-    chosen.hiddenSurprise = 'none';
-    patchedIndices.push(chosen.index);
+    virtualAlive[chosen.index] = 1;
+    planned.push({ index: chosen.index, col: chosen.col, row: chosen.row });
   }
 
-  if (patchedIndices.length > 0) {
-    recomputeWallStats(wall);
-    refreshWeakSpot(wall, rng);
-  }
+  // Sort bottom-up, left-to-right so the mason sweeps each course naturally.
+  planned.sort((a, b) => a.row - b.row || a.col - b.col);
+  return planned;
+}
 
+/**
+ * Places a single cheap patch_brick (HP 1, 2x plaster scrap) and refreshes stats.
+ */
+export function placePatchBrick(
+  wall: WallState,
+  targetIndex: number,
+  rng?: SeededRng
+): boolean {
+  const cell = wall.cells[targetIndex];
+  if (!cell || cell.stage !== 'gone') {
+    return false;
+  }
+  cell.material = 'patch_brick';
+  cell.hp = CELL_HP.patch_brick;
+  cell.maxHp = CELL_HP.patch_brick;
+  cell.stage = 'intact';
+  cell.hiddenSurprise = 'none';
+  recomputeWallStats(wall);
+  refreshWeakSpot(wall, rng);
+  return true;
+}
+
+/**
+ * Night patch builder (M7 ?workers=1).
+ * Restores at most floor(openedThisDay * maxPatchFractionOfDay) gone cells as
+ * cheap single-hit patch_brick (2x plaster scrap), anchored directly to the
+ * bottom slab, side walls, or an already-alive neighbor so no brick floats.
+ */
+export function applyNightPatches(
+  wall: WallState,
+  openedThisDay: number,
+  rng: SeededRng
+): number[] {
+  const planned = planNightPatches(wall, openedThisDay, rng);
+  const patchedIndices: number[] = [];
+  for (const item of planned) {
+    if (placePatchBrick(wall, item.index, rng)) {
+      patchedIndices.push(item.index);
+    }
+  }
   return patchedIndices;
 }

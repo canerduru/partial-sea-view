@@ -18,6 +18,7 @@ export interface AudioController {
   playPriceTick(): void;
   playEndingChord(): void;
   playHelmetTonk(): void;
+  playBrickLay(): void;
   dispose(): void;
 }
 
@@ -337,6 +338,36 @@ export function createAudioController(options: AudioOptions = {}): AudioControll
     overtone.stop(now + 0.24);
   }
 
+  function playBrickLay(): void {
+    const context = ensureContext();
+    if (!context || !noiseBuffer) return;
+    const now = context.currentTime;
+    const jitter = 0.92 + Math.random() * 0.16;
+    // Soft masonry clink
+    const osc = context.createOscillator();
+    const g = context.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(340 * jitter, now);
+    osc.frequency.exponentialRampToValueAtTime(160 * jitter, now + 0.06);
+    g.gain.setValueAtTime(0.09, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.07);
+    osc.connect(g).connect(context.destination);
+    osc.start(now);
+    osc.stop(now + 0.08);
+    // Light mortar trowel scrape
+    const noise = context.createBufferSource();
+    noise.buffer = noiseBuffer;
+    const filter = context.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(1250 * jitter, now);
+    filter.Q.setValueAtTime(1.4, now);
+    const ng = context.createGain();
+    ng.gain.setValueAtTime(0.07, now);
+    ng.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+    noise.connect(filter).connect(ng).connect(context.destination);
+    noise.start(now, Math.random() * 0.2, 0.09);
+  }
+
   function dispose(): void {
     if (ctx) {
       ctx.close().catch(() => {
@@ -358,6 +389,7 @@ export function createAudioController(options: AudioOptions = {}): AudioControll
     playPriceTick,
     playEndingChord,
     playHelmetTonk,
+    playBrickLay,
     dispose,
   };
 }

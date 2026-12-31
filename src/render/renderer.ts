@@ -587,7 +587,14 @@ export async function createSceneRenderer(
   );
   scene.add(debris.group);
 
-  const workersMesh = workersEnabled ? createWorkersMesh() : null;
+  const workersMesh = workersEnabled ? createWorkersMesh(isMobile) : null;
+  const nightWorkLight = workersEnabled
+    ? new THREE.PointLight(0xffd699, 0, 18, 1.4)
+    : null;
+  if (nightWorkLight) {
+    nightWorkLight.position.set(1.6, 5.8, 3.2);
+    scene.add(nightWorkLight);
+  }
   if (workersMesh) {
     scene.add(workersMesh.group);
   }
@@ -858,6 +865,9 @@ export async function createSceneRenderer(
         wallEvents.push(ev);
       } else if (ev.type === 'weak_spot_hit') {
         wallEvents.push(ev);
+      } else if (ev.type === 'brick_patched') {
+        const pos = wallMesh.getCellWorldCenter(ev.col, ev.row);
+        particles.spawnImpact(pos, 0.42);
       } else if (ev.type === 'tool_equipped') {
         setActiveTool(ev.toolId);
       }
@@ -1152,6 +1162,18 @@ export async function createSceneRenderer(
       const targetHemi = isNight ? 0.32 : dressed ? 0.72 : 0.85;
       sun.intensity = lerp(sun.intensity, targetSun, 0.25);
       hemi.intensity = lerp(hemi.intensity, targetHemi, 0.25);
+      if (nightWorkLight) {
+        const targetLamp = isNight ? 6.0 : 0.0;
+        nightWorkLight.intensity = lerp(nightWorkLight.intensity, targetLamp, 0.25);
+        const w0 = curr.workers.workers[0];
+        if (isNight && w0) {
+          nightWorkLight.position.set(
+            wallBounds.origin.x + (w0.col + 0.5) * wallMesh.cellWidth,
+            wallBounds.origin.y + Math.max(2.6, (w0.row + 1.8) * wallMesh.cellHeight),
+            wallBounds.extent.z + 2.8
+          );
+        }
+      }
       if (skyDome) {
         skyDome.update(camera.position, elapsed, nightFactor);
       }

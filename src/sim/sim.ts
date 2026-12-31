@@ -17,10 +17,11 @@ import {
 } from './economy';
 import { createRng, type SeededRng } from './rng';
 import {
-  applyNightPatches,
   createWall,
   findHittableCell,
   hitWallAt,
+  placePatchBrick,
+  planNightPatches,
   type CellMaterial,
   type WallEvent,
   type WallState,
@@ -28,7 +29,9 @@ import {
 import {
   cloneWorkersForRender,
   createWorkersState,
+  ensureWorkersSpawned,
   findWorkerAtCell,
+  stepWorkersNightPatch,
   stepWorkersPatrol,
   type WorkersState,
 } from './workers';
@@ -86,7 +89,15 @@ export type SimEvent =
       patchedCount: number;
       patchedIndices: number[];
     }
-  | { type: 'day_started'; dayNumber: number; patchedCount: number };
+  | { type: 'day_started'; dayNumber: number; patchedCount: number }
+  | { type: 'worker_arrived'; workerId: number }
+  | {
+      type: 'brick_patched';
+      index: number;
+      col: number;
+      row: number;
+      workerId: number;
+    };
 
 export interface SimOptions {
   workersEnabled?: boolean;
@@ -198,15 +209,27 @@ export function resetSim(
 
 function triggerNightPatch(sim: Sim, events: SimEvent[]): void {
   const { state, rng } = sim;
-  const patchedIndices = applyNightPatches(
+  const planned = planNightPatches(
     state.wall,
     state.workers.openedThisDay,
     rng
   );
+  const rawDuration = planned.length * WORKERS.patchStepSeconds + 0.8;
+  const duration = Math.max(
+    WORKERS.minNightSeconds,
+    Math.min(WORKERS.maxNightSeconds, rawDuration)
+  );
   state.workers.phase = 'night_patch';
-  state.workers.nightTimer = WORKERS.nightTransitionSeconds;
-  state.workers.lastNightPatchedCount = patchedIndices.length;
-  state.workers.totalPatchedBricks += patchedIndices.length;
+  state.workers.nightTimer = duration;
+  state.workers.pendingPatches = planned;
+  state.workers.patchAccumulator = 0;
+  state.workers.laidThisNight = 0;
+  state.workers.nightPatchInterval =
+    planned.length > 0 ? (duration - 0.55) / planned.length : 1;
+  state.workers.lastNightPatchedCount = planned.length;
+  if (planned.length > 0) {
+    ensureWorkersSpawned(state.workers, state.wall, true);
+  }
   state.swingPhase = 'idle';
   state.swingTimer = 0;
   state.pendingHitCol = null;
@@ -215,8 +238,8 @@ function triggerNightPatch(sim: Sim, events: SimEvent[]): void {
   events.push({
     type: 'night_started',
     dayNumber: state.workers.dayNumber,
-    patchedCount: patchedIndices.length,
-    patchedIndices,
+    patchedCount: planned.length,
+    patchedIndices: planned.map((p) => p.index),
   });
 }
 
@@ -268,17 +291,51 @@ export function stepSim(sim: Sim, input: SimInput = EMPTY_INPUT): SimEvent[] {
     return events;
   }
 
-  // Workers mode: night patch transition blocks swings until morning.
+  // Workers mode: night patch transition lays bricks bottom-up one by one until morning.
   if (state.workers.enabled) {
     if (state.workers.phase === 'night_patch') {
-      state.workers.nightTimer -= FIXED_DT;
+      const readyBricks = stepWorkersNightPatch(state.workers, FIXED_DT);
+      for (const item of readyBricks) {
+        if (placePatchBrick(state.wall, item.brick.index, sim.rng)) {
+          state.workers.laidThisNight += 1;
+          state.workers.totalPatchedBricks += 1;
+          events.push({
+            type: 'brick_patched',
+            index: item.brick.index,
+            col: item.brick.col,
+            row: item.brick.row,
+            workerId: item.workerId,
+          });
+        }
+      }
       if (state.workers.nightTimer <= 0) {
+        // Flush any remaining planned bricks cleanly before sunrise.
+        while (state.workers.pendingPatches.length > 0) {
+          const brick = state.workers.pendingPatches.shift()!;
+          if (placePatchBrick(state.wall, brick.index, sim.rng)) {
+            state.workers.laidThisNight += 1;
+            state.workers.totalPatchedBricks += 1;
+            events.push({
+              type: 'brick_patched',
+              index: brick.index,
+              col: brick.col,
+              row: brick.row,
+              workerId: state.workers.workers[0]?.id ?? 1,
+            });
+          }
+        }
+        state.workers.lastNightPatchedCount = state.workers.laidThisNight;
         state.workers.phase = 'day';
         state.workers.dayNumber += 1;
         state.workers.dayElapsedSeconds = 0;
         state.workers.strikesThisDay = 0;
         state.workers.confiscatedSeconds = 0;
         state.workers.openedThisDay = 0;
+        for (const w of state.workers.workers) {
+          w.row = WORKERS.patrolRow;
+          w.activity = 'inspect';
+          w.activityTimer = 1.6;
+        }
         events.push({
           type: 'day_started',
           dayNumber: state.workers.dayNumber,
@@ -288,7 +345,15 @@ export function stepSim(sim: Sim, input: SimInput = EMPTY_INPUT): SimEvent[] {
       return events;
     }
 
-    stepWorkersPatrol(state.workers, state.wall.seaViewPercent, FIXED_DT);
+    const spawnedIds = stepWorkersPatrol(
+      state.workers,
+      state.wall,
+      FIXED_DT,
+      sim.rng
+    );
+    for (const workerId of spawnedIds) {
+      events.push({ type: 'worker_arrived', workerId });
+    }
     if (
       state.workers.dayElapsedSeconds >= WORKERS.dayDurationSeconds &&
       state.wall.seaViewPercent < 100

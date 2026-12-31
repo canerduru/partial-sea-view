@@ -107,8 +107,9 @@ describe('workers mode (M7 ?workers=1)', () => {
   it('enforces 3-strike worker penalty (-10%, -25% & 30s confiscation, 3rd ends day) and ignores debris', () => {
     const sim = createSim(7, { workersEnabled: true });
 
-    // Force seaViewPercent >= 5% so worker 1 spawns on patrol.
+    // Force seaViewPercent >= 5% and brokenCells = 25 so worker 1 spawns on patrol.
     sim.state.wall.seaViewPercent = 10;
+    sim.state.wall.brokenCells = 25;
     sim.state.workers.openedThisDay = 25;
     sim.state.economy.scrap = 1000;
     for (let r = 0; r < 5; r += 1) {
@@ -180,7 +181,7 @@ describe('workers mode (M7 ?workers=1)', () => {
     }
     expect(sim.state.workers.confiscatedSeconds).toBe(0);
 
-    // Strike 3: ends day -> triggers night patching -> resets on Day 2.
+    // Strike 3: ends day -> progressive brick-by-brick night patch -> resets on Day 2.
     advanceIdle(sim, 120);
     const strike3Events = [];
     for (let i = 0; i < 40; i += 1) {
@@ -198,19 +199,39 @@ describe('workers mode (M7 ?workers=1)', () => {
     expect(sim.state.workers.phase).toBe('night_patch');
     expect(sim.state.workers.lastNightPatchedCount).toBeGreaterThan(0);
 
-    // Finish night transition -> Day 2 begins cleanly.
-    const nightTicks = Math.ceil((WORKERS.nightTransitionSeconds + 0.5) / FIXED_DT);
+    // Finish night transition -> verify brick_patched events fire progressively bottom-up -> Day 2 begins.
+    const nightTicks = Math.ceil((WORKERS.maxNightSeconds + 0.6) / FIXED_DT);
     let sawDay2 = false;
+    const patchedRows: number[] = [];
     for (let i = 0; i < nightTicks; i += 1) {
       const evs = stepSim(sim);
-      if (evs.some((e) => e.type === 'day_started' && e.dayNumber === 2)) {
-        sawDay2 = true;
+      for (const ev of evs) {
+        if (ev.type === 'brick_patched') {
+          patchedRows.push(ev.row);
+        } else if (ev.type === 'day_started' && ev.dayNumber === 2) {
+          sawDay2 = true;
+        }
       }
+    }
+    expect(patchedRows.length).toBeGreaterThan(0);
+    for (let i = 1; i < patchedRows.length; i += 1) {
+      expect(patchedRows[i]!).toBeGreaterThanOrEqual(patchedRows[i - 1]!);
     }
     expect(sawDay2).toBe(true);
     expect(sim.state.workers.dayNumber).toBe(2);
     expect(sim.state.workers.strikesThisDay).toBe(0);
     expect(sim.state.workers.phase).toBe('day');
+  });
+
+  it('spawns worker 1 immediately after the first broken brick and inspects the hole', () => {
+    const sim = createSim(11, { workersEnabled: true });
+    expect(sim.state.workers.workers.length).toBe(0);
+    sim.state.wall.cells[10 * sim.state.wall.cols + 14]!.stage = 'gone';
+    sim.state.wall.brokenCells = 1;
+    const evs = stepSim(sim);
+    expect(evs.some((e) => e.type === 'worker_arrived' && e.workerId === 1)).toBe(true);
+    expect(sim.state.workers.workers.length).toBe(1);
+    expect(sim.state.workers.workers[0]!.activity).toBe('walk');
   });
 
   it('never counts falling chunk collapses as hitting a worker', () => {

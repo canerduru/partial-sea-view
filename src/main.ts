@@ -257,12 +257,16 @@ async function start(): Promise<void> {
         if (!clipMode) {
           analytics.track('full_game_interest');
         }
+      } else if (ev.type === 'worker_arrived') {
+        hud.showToast(text.workerArrivedToast, 'pop');
       } else if (ev.type === 'worker_hit') {
         audio.playHelmetTonk();
         hud.showToast(text.workerStrikeToast(ev.strike, ev.scrapLost), 'gold');
       } else if (ev.type === 'night_started') {
-        renderer?.syncWall(sim.state.wall);
         hud.showToast(text.nightPatchToast(ev.patchedCount), 'pop');
+      } else if (ev.type === 'brick_patched') {
+        audio.playBrickLay();
+        renderer?.syncWall(sim.state.wall);
       } else if (ev.type === 'day_started') {
         renderer?.syncWall(sim.state.wall);
       }

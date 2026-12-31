@@ -42,6 +42,7 @@ export interface Translations {
   nightLabel: (day: number) => string;
   confiscatedLabel: (seconds: number) => string;
   workerStrikeToast: (strike: 1 | 2 | 3, scrapLost: number) => string;
+  workerArrivedToast: string;
   nightPatchToast: (count: number) => string;
   endingChoiceTitle: string;
   endingChoiceSub: (price: string) => string;
@@ -104,6 +105,7 @@ const EN: Translations = {
       : strike === 2
         ? `Helmet TONK! -${scrapLost} scrap & tool confiscated 30s`
         : '3rd strike! Day ended early',
+  workerArrivedToast: 'Site worker showed up to inspect!',
   nightPatchToast: (count) =>
     count > 0
       ? `Night: workers patched ${count} cheap bricks (2x scrap!)`
@@ -194,6 +196,7 @@ const TR: Translations = {
       : strike === 2
         ? `Kask TONK! -${scrapLost} hurda & 30sn el koyma`
         : '3. ihlal! Gün erken bitti',
+  workerArrivedToast: 'Şantiye işçisi hasarı incelemeye geldi!',
   nightPatchToast: (count) =>
     count > 0
       ? `Gece: işçiler ${count} ucuz tuğla yamadılar (2x hurda!)`

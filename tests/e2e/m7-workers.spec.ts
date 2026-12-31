@@ -75,7 +75,17 @@ test('?workers=1 prototype: patrol, 3-strike penalties, night patch, and 1-hit 2
     );
     if (st && st.activeWorkerIds.length > 0 && st.scrap >= 40) break;
     const pt = await page.evaluate(
-      ([c, r]) => (window as DebugWindow).__PSV_DEBUG__?.getWallScreenPoint(c!, r!) ?? null,
+      ([c, r]) => {
+        const dbg = (window as DebugWindow).__PSV_DEBUG__;
+        if (!dbg) return null;
+        const cellPt = dbg.getWallScreenPoint(c!, r!);
+        const workerPt = dbg.getWorkerScreenPoint(1);
+        // Like a real player, skip clicking directly onto a worker (red ring) while opening the hole.
+        if (cellPt && workerPt && Math.hypot(cellPt.x - workerPt.x, cellPt.y - workerPt.y) < 95) {
+          return null;
+        }
+        return cellPt;
+      },
       [col, row] as const
     );
     if (!pt) continue;
@@ -173,7 +183,7 @@ test('?workers=1 prototype: patrol, 3-strike penalties, night patch, and 1-hit 2
   }
   const day2State = await page.evaluate(() => {
     const dbg = (window as DebugWindow).__PSV_DEBUG__;
-    dbg?.advanceCooldownForTest(300);
+    dbg?.advanceCooldownForTest(420);
     return dbg?.getState() ?? null;
   });
   expect(day2State!.dayNumber).toBe(2);
