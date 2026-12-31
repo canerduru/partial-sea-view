@@ -1,6 +1,6 @@
 /**
  * Central tuning constants for Partial Sea View.
- * All simulation and rendering budget numbers live here.
+ * All simulation, physics pool, camera, and budget numbers live here.
  */
 
 export const FIXED_DT = 1 / 60;
@@ -23,15 +23,64 @@ export const BUDGETS = {
   },
 } as const;
 
-export const M0_SCENE = {
-  boxSize: [2.4, 2.4, 2.4] as const,
-  bobAmplitude: 0.18,
-  bobSpeed: 1.4,
-  spinSpeed: 0.25,
-  seaLevel: 0,
-  cameraFov: 44.1,
-  cameraNear: 0.15,
-  cameraFar: 2000,
-  cameraPos: [6, 4.2, 10] as const,
-  cameraTarget: [0, 1.1, 0] as const,
+export const WALL_GRID = {
+  cols: 32,
+  rows: 20,
+  variants: 5,
+  slabRows: [7, 15] as const,
+  columnCols: [9, 17, 25] as const,
+  wornPatchCount: 7,
+  wornPatchRadius: 2.3,
+  cellDepth: 0.44,
+  structuralCellDepth: 0.56,
+  jitterXZ: 0.032,
+  jitterY: 0.022,
+} as const;
+
+export const CELL_HP = {
+  plaster_brick: 2,
+  bare_brick: 1,
+  concrete_slab: 3,
+  column: 4,
+} as const;
+
+export const VIEW_WEIGHT = {
+  center: 1.5,
+  mid: 1.0,
+  outer: 0.6,
+} as const;
+
+export const HAMMER = {
+  damage: 1,
+  cooldownSeconds: 0.22,
+  swingDurationSeconds: 0.24,
+  splashRadiusCells: 1.55,
+  splashDamage: 0.65,
+  aimForgiveRadiusCells: 1.6,
+} as const;
+
+export const DEBRIS_POOL = {
+  desktop: 150,
+  mobile: 60,
+  maxAgeSeconds: 5.5,
+  shrinkDurationSeconds: 0.8,
+  chunksPerDirectHit: 2,
+  chunksPerCollapse: 1,
+  sleepLinearThreshold: 0.08,
+  floorThickness: 0.24,
+} as const;
+
+export const CAMERA_PARALLAX = {
+  maxOffsetX: 0.16,
+  maxOffsetY: 0.09,
+  smoothing: 8.0,
+  minLandscapeAspect: 1.35,
+  baseFov: 44.1,
+  maxPortraitFov: 74,
+} as const;
+
+export const GULET_DRIFT = {
+  cycleSeconds: 90,
+  bobAmplitude: 0.12,
+  bobSpeed: 0.9,
 } as const;

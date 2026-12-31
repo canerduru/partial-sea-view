@@ -26,10 +26,12 @@ export function createPerfOverlay(hudRoot: HTMLElement): PerfOverlay {
     if (lastTextUpdate >= 200 || sampleFrames === 1) {
       const avgMs = sampleTimeMs / Math.max(1, sampleFrames);
       const fps = avgMs > 0 ? 1000 / avgMs : 0;
+      const engine = stats.usingRapier ? 'rapier' : 'fallback';
       el.textContent =
         `FPS: ${fps.toFixed(0)} (${avgMs.toFixed(1)} ms)\n` +
         `Tris: ${stats.triangles.toLocaleString()}\n` +
         `Draws: ${stats.drawCalls}\n` +
+        `Debris: ${stats.activeDebris}/${stats.debrisPoolSize} (${engine})\n` +
         `DPR: ${stats.pixelRatio.toFixed(2)}\n` +
         `View: ${stats.width}x${stats.height}`;
       sampleTimeMs = 0;
