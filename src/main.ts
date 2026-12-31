@@ -1,5 +1,7 @@
 import './style.css';
-import { createNoopAnalytics } from './analytics/noop';
+import { createPostHogAnalytics } from './analytics/posthog';
+import { createSessionTracker } from './analytics/sessionTracker';
+import type { AnalyticsEventRecord, ConsentState } from './analytics/types';
 import { createAudioController } from './audio';
 import { createInputController } from './input';
 import { createStandalonePlatform } from './platform/standalone';
@@ -24,6 +26,7 @@ import {
   stepSim,
   type SimEvent,
 } from './sim/sim';
+import { createDebugEventsOverlay } from './ui/debugEvents';
 import { createHud } from './ui/hud';
 import { getTranslations, type Locale } from './ui/i18n';
 import { createPerfOverlay } from './ui/perfOverlay';
@@ -52,16 +55,25 @@ interface DebugStateSummary {
   rows: number;
 }
 
+interface DebugAnalyticsSummary {
+  consent: ConsentState;
+  isInternal: boolean;
+  networkEnabled: boolean;
+  eventCount: number;
+  events: readonly AnalyticsEventRecord[];
+}
+
 interface DebugHandle {
   isReady(): boolean;
   getState(): DebugStateSummary;
   getStats(): RenderStats | null;
+  getAnalyticsState(): DebugAnalyticsSummary;
   getWallScreenPoint(col: number, row: number): { x: number; y: number } | null;
   getToolTipScreenPoint(): { x: number; y: number } | null;
   getAliveCells(): Array<{ col: number; row: number }>;
   /**
-   * Test-only helper: advances idle/cooldown/swing ticks without altering damage
-   * or economy rules, so Playwright can complete a full 0->100% run quickly.
+   * Test-only helper: consumes a pending real pointerdown if queued and
+   * advances idle/swing/cooldown ticks without altering damage or economy rules.
    */
   advanceCooldownForTest(maxTicks?: number): void;
 }
@@ -82,6 +94,7 @@ function parseSeed(): number {
 }
 
 async function start(): Promise<void> {
+  const bootStartMs = performance.now();
   const canvas = document.getElementById('game-canvas');
   const hudRoot = document.getElementById('hud');
   if (!(canvas instanceof HTMLCanvasElement) || !(hudRoot instanceof HTMLElement)) {
@@ -90,7 +103,7 @@ async function start(): Promise<void> {
 
   const params = new URLSearchParams(window.location.search);
   const platform = createStandalonePlatform();
-  const analytics = createNoopAnalytics();
+  const isPortal = platform.id !== 'web';
   const input = createInputController(canvas);
   const sim = createSim(parseSeed());
 
@@ -103,12 +116,27 @@ async function start(): Promise<void> {
   let text = getTranslations(locale);
   let reduceShake = platform.storageGet('psv_reduce_shake') === '1';
 
+  const analytics = createPostHogAnalytics({
+    platform,
+    seed: sim.state.seed,
+    language: locale,
+    buildVersion: import.meta.env.VITE_BUILD_VERSION || '0.3.0-m3',
+    posthogKey: import.meta.env.VITE_POSTHOG_KEY,
+    posthogHost: import.meta.env.VITE_POSTHOG_HOST,
+    isDev: import.meta.env.DEV,
+  });
+  const tracker = createSessionTracker();
+
   const audio = createAudioController({
     initialMuted: platform.storageGet('psv_muted') === '1',
     onMuteChange: (m) => platform.storageSet('psv_muted', m ? '1' : '0'),
   });
 
   const perfOverlay = params.has('perf') ? createPerfOverlay(hudRoot) : null;
+  const debugEventsOverlay =
+    params.get('debug') === 'events'
+      ? createDebugEventsOverlay(hudRoot, analytics)
+      : null;
 
   let ready = false;
   let lastStats: RenderStats | null = null;
@@ -118,7 +146,24 @@ async function start(): Promise<void> {
   let accumulator = 0;
   let lastTime = performance.now();
   let rafId = 0;
+  let clientErrorCount = 0;
   let renderer: Awaited<ReturnType<typeof createSceneRenderer>> | null = null;
+
+  function syncHud(): void {
+    hud.update(
+      sim.state.wall.seaViewPercent,
+      sim.state.totalHits,
+      sim.state.economy,
+      audio.isMuted(),
+      reduceShake,
+      analytics.getConsent(),
+      !loadingState && analytics.requiresConsentPrompt(),
+      isPortal
+    );
+    debugEventsOverlay?.refreshStatus();
+  }
+
+  let loadingState = true;
 
   function processEvents(events: SimEvent[]): void {
     if (events.length === 0) {
@@ -128,6 +173,15 @@ async function start(): Promise<void> {
 
     for (const ev of events) {
       if (ev.type === 'impact') {
+        // Starting to hit the wall before choosing treats consent as No (cookieless).
+        if (analytics.getConsent() === 'unset') {
+          analytics.setConsent('denied');
+        }
+        tracker.recordHit();
+        const firstHitProps = tracker.recordFirstHit(performance.now());
+        if (firstHitProps) {
+          analytics.track('first_hit', firstHitProps);
+        }
         audio.playImpact(ev.toolId, ev.material, ev.isWeakSpot);
       } else if (ev.type === 'weak_spot_hit') {
         hud.showToast(text.weakSpotToast, 'gold');
@@ -150,16 +204,31 @@ async function start(): Promise<void> {
       } else if (ev.type === 'upgrade_bought') {
         audio.playShopBuy();
         renderer?.setActiveTool(sim.state.economy.activeTool);
+        analytics.track('upgrade_bought', {
+          id: ev.id,
+          play_seconds: Math.round(sim.state.elapsedSeconds),
+        });
       } else if (ev.type === 'tool_equipped') {
         renderer?.setActiveTool(ev.toolId);
       } else if (ev.type === 'ending_reached') {
         renderer?.setEveningMode(true);
         audio.playEndingChord();
       } else if (ev.type === 'ending_chosen') {
-        analytics.track('ending_chosen', { choice: ev.choice });
+        analytics.track('ending_chosen', {
+          choice: ev.choice,
+          play_seconds: Math.round(sim.state.elapsedSeconds),
+        });
       } else if (ev.type === 'full_game_interest_recorded') {
         analytics.track('full_game_interest');
       }
+    }
+
+    const crossed = tracker.recordView(
+      sim.state.wall.seaViewPercent,
+      sim.state.elapsedSeconds
+    );
+    for (const m of crossed) {
+      analytics.track('view_reached', m);
     }
 
     const listing = computeHouseListing(sim.state.wall.seaViewPercent);
@@ -173,96 +242,59 @@ async function start(): Promise<void> {
     onBuyUpgrade: (id: UpgradeId) => {
       audio.unlock();
       processEvents(purchaseUpgrade(sim, id));
-      hud.update(
-        sim.state.wall.seaViewPercent,
-        sim.state.totalHits,
-        sim.state.economy,
-        audio.isMuted(),
-        reduceShake
-      );
+      syncHud();
     },
     onEquipTool: (tool: ToolId) => {
       audio.unlock();
       processEvents(selectTool(sim, tool));
-      hud.update(
-        sim.state.wall.seaViewPercent,
-        sim.state.totalHits,
-        sim.state.economy,
-        audio.isMuted(),
-        reduceShake
-      );
+      syncHud();
     },
     onToggleMute: () => {
       audio.setMuted(!audio.isMuted());
-      hud.update(
-        sim.state.wall.seaViewPercent,
-        sim.state.totalHits,
-        sim.state.economy,
-        audio.isMuted(),
-        reduceShake
-      );
+      syncHud();
     },
     onToggleShake: () => {
       reduceShake = !reduceShake;
       platform.storageSet('psv_reduce_shake', reduceShake ? '1' : '0');
       renderer?.setReduceShake(reduceShake);
-      hud.update(
-        sim.state.wall.seaViewPercent,
-        sim.state.totalHits,
-        sim.state.economy,
-        audio.isMuted(),
-        reduceShake
-      );
+      syncHud();
     },
     onToggleLang: () => {
       locale = locale === 'en' ? 'tr' : 'en';
       platform.storageSet('psv_locale', locale);
+      analytics.setLanguage(locale);
       text = getTranslations(locale);
       hud.setLocale(text);
-      hud.update(
-        sim.state.wall.seaViewPercent,
-        sim.state.totalHits,
-        sim.state.economy,
-        audio.isMuted(),
-        reduceShake
-      );
+      syncHud();
+    },
+    onConsentChoice: (choice) => {
+      analytics.setConsent(choice);
+      syncHud();
+    },
+    onToggleStatsConsent: () => {
+      const next = analytics.getConsent() === 'granted' ? 'denied' : 'granted';
+      analytics.setConsent(next);
+      syncHud();
     },
     onChooseEnding: (choice) => {
       audio.unlock();
       processEvents(chooseEnding(sim, choice));
-      hud.update(
-        sim.state.wall.seaViewPercent,
-        sim.state.totalHits,
-        sim.state.economy,
-        audio.isMuted(),
-        reduceShake
-      );
+      syncHud();
     },
     onRecordInterest: () => {
       audio.unlock();
       processEvents(recordFullGameInterest(sim));
-      hud.update(
-        sim.state.wall.seaViewPercent,
-        sim.state.totalHits,
-        sim.state.economy,
-        audio.isMuted(),
-        reduceShake
-      );
+      syncHud();
     },
     onReset: () => {
       resetSim(sim);
+      tracker.resetRun();
       prevSnapshot = snapshotSimForRender(sim.state);
       latchedTrigger = false;
       accumulator = 0;
       lastListingPrice = computeHouseListing(0).price;
       renderer?.resetVisuals(sim.state.wall);
-      hud.update(
-        sim.state.wall.seaViewPercent,
-        sim.state.totalHits,
-        sim.state.economy,
-        audio.isMuted(),
-        reduceShake
-      );
+      syncHud();
     },
   });
   hud.setLoading(true);
@@ -296,6 +328,13 @@ async function start(): Promise<void> {
       };
     },
     getStats: () => (lastStats ? { ...lastStats } : null),
+    getAnalyticsState: () => ({
+      consent: analytics.getConsent(),
+      isInternal: analytics.isInternal(),
+      networkEnabled: analytics.isNetworkEnabled(),
+      eventCount: analytics.getDebugHistory().length,
+      events: analytics.getDebugHistory(),
+    }),
     getWallScreenPoint: (col: number, row: number) =>
       renderer ? renderer.projectWallCellToScreen(col, row) : null,
     getToolTipScreenPoint: () =>
@@ -353,19 +392,59 @@ async function start(): Promise<void> {
   window.addEventListener('resize', handleResize);
 
   ready = true;
+  loadingState = false;
   hud.setLoading(false);
-  hud.update(
-    sim.state.wall.seaViewPercent,
-    sim.state.totalHits,
-    sim.state.economy,
-    audio.isMuted(),
-    reduceShake
-  );
+  syncHud();
 
-  analytics.track('m2_boot', {
-    platform: platform.id,
-    muted: audio.isMuted(),
+  // Load PostHog strictly AFTER the first hit is already possible.
+  const readyMs = performance.now();
+  tracker.markReady(readyMs);
+  analytics.initLazy();
+  analytics.track('game_ready', {
+    load_ms: Math.round(readyMs - bootStartMs),
+    quality_level: platform.isMobile() ? 'medium' : 'high',
+    input_type: platform.isMobile() ? 'touch' : 'mouse',
   });
+
+  const handleError = (event: ErrorEvent): void => {
+    if (clientErrorCount >= 3) return;
+    clientErrorCount += 1;
+    analytics.track('client_error', {
+      type: 'error',
+      message: (event.message || 'unknown').slice(0, 120),
+    });
+  };
+
+  const handleRejection = (event: PromiseRejectionEvent): void => {
+    if (clientErrorCount >= 3) return;
+    clientErrorCount += 1;
+    const msg =
+      event.reason instanceof Error
+        ? event.reason.message
+        : String(event.reason ?? 'rejection');
+    analytics.track('client_error', {
+      type: 'unhandledrejection',
+      message: msg.slice(0, 120),
+    });
+  };
+
+  const sendSessionEnd = (): void => {
+    const payload = tracker.buildSessionEnd(sim.state.elapsedSeconds);
+    if (payload) {
+      analytics.flushSessionEnd({ ...payload });
+    }
+  };
+
+  const handleVisibility = (): void => {
+    if (document.hidden) {
+      sendSessionEnd();
+    }
+  };
+
+  window.addEventListener('error', handleError);
+  window.addEventListener('unhandledrejection', handleRejection);
+  document.addEventListener('visibilitychange', handleVisibility);
+  window.addEventListener('pagehide', sendSessionEnd);
 
   lastTime = performance.now();
   accumulator = 0;
@@ -379,6 +458,7 @@ async function start(): Promise<void> {
     const rawDt = Math.max(0, (now - lastTime) / 1000);
     lastTime = now;
     const clampedDt = Math.min(rawDt, MAX_FRAME_DT);
+    tracker.recordFrameMs(rawDt * 1000);
 
     const frameInput = input.consumeFrameInput();
     if (frameInput.triggerHit) {
@@ -426,13 +506,7 @@ async function start(): Promise<void> {
       alpha
     );
 
-    hud.update(
-      sim.state.wall.seaViewPercent,
-      sim.state.totalHits,
-      sim.state.economy,
-      audio.isMuted(),
-      reduceShake
-    );
+    syncHud();
     perfOverlay?.update(rawDt * 1000, lastStats);
 
     rafId = window.requestAnimationFrame(frame);
@@ -441,14 +515,20 @@ async function start(): Promise<void> {
   rafId = window.requestAnimationFrame(frame);
 
   window.addEventListener('beforeunload', () => {
+    sendSessionEnd();
     window.cancelAnimationFrame(rafId);
     window.removeEventListener('resize', handleResize);
+    window.removeEventListener('error', handleError);
+    window.removeEventListener('unhandledrejection', handleRejection);
+    document.removeEventListener('visibilitychange', handleVisibility);
+    window.removeEventListener('pagehide', sendSessionEnd);
     input.dispose();
     hud.dispose();
     perfOverlay?.dispose();
+    debugEventsOverlay?.dispose();
     audio.dispose();
     renderer?.dispose();
-    analytics.flush();
+    analytics.dispose();
   });
 }
 

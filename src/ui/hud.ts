@@ -19,6 +19,7 @@ import {
   type ToolId,
   type UpgradeId,
 } from '../sim/economy';
+import type { ConsentState } from '../analytics/types';
 import type { Translations } from './i18n';
 
 export interface HudCallbacks {
@@ -27,6 +28,8 @@ export interface HudCallbacks {
   onToggleMute: () => void;
   onToggleShake: () => void;
   onToggleLang: () => void;
+  onConsentChoice: (choice: 'granted' | 'denied') => void;
+  onToggleStatsConsent: () => void;
   onChooseEnding: (choice: 'sell' | 'keep') => void;
   onRecordInterest: () => void;
   onReset: () => void;
@@ -40,7 +43,10 @@ export interface HudController {
     totalHits: number,
     economy: EconomyState,
     muted: boolean,
-    reduceShake: boolean
+    reduceShake: boolean,
+    consent: ConsentState,
+    showConsentPrompt: boolean,
+    isPortal: boolean
   ): void;
   showToast(message: string, tone?: 'normal' | 'gold' | 'pop'): void;
   dispose(): void;
@@ -144,7 +150,45 @@ export function createHud(
   langBtn.className = 'icon-btn';
   langBtn.addEventListener('click', callbacks.onToggleLang);
 
-  controlsRow.append(muteBtn, shakeBtn, langBtn);
+  const statsBtn = document.createElement('button');
+  statsBtn.type = 'button';
+  statsBtn.className = 'icon-btn';
+  statsBtn.dataset.action = 'toggle-stats';
+  statsBtn.addEventListener('click', callbacks.onToggleStatsConsent);
+
+  const privacySettingsLink = document.createElement('a');
+  privacySettingsLink.className = 'icon-link';
+  privacySettingsLink.href = './privacy.html';
+  privacySettingsLink.target = '_blank';
+  privacySettingsLink.rel = 'noopener noreferrer';
+
+  controlsRow.append(muteBtn, shakeBtn, langBtn, statsBtn, privacySettingsLink);
+
+  // Non-blocking consent choice bar (shown until choice or first hit on standalone web).
+  const consentBar = document.createElement('div');
+  consentBar.className = 'consent-bar hidden';
+  const consentLabel = document.createElement('span');
+  consentLabel.className = 'consent-label';
+  const consentActions = document.createElement('div');
+  consentActions.className = 'consent-actions';
+  const consentYesBtn = document.createElement('button');
+  consentYesBtn.type = 'button';
+  consentYesBtn.className = 'consent-btn';
+  consentYesBtn.dataset.consent = 'yes';
+  consentYesBtn.addEventListener('click', () => callbacks.onConsentChoice('granted'));
+  const consentNoBtn = document.createElement('button');
+  consentNoBtn.type = 'button';
+  consentNoBtn.className = 'consent-btn';
+  consentNoBtn.dataset.consent = 'no';
+  consentNoBtn.addEventListener('click', () => callbacks.onConsentChoice('denied'));
+  const consentPrivacyLink = document.createElement('a');
+  consentPrivacyLink.className = 'consent-privacy-link';
+  consentPrivacyLink.href = './privacy.html';
+  consentPrivacyLink.target = '_blank';
+  consentPrivacyLink.rel = 'noopener noreferrer';
+  consentActions.append(consentYesBtn, consentNoBtn, consentPrivacyLink);
+  consentBar.append(consentLabel, consentActions);
+  root.appendChild(consentBar);
 
   const shopToggleBtn = document.createElement('button');
   shopToggleBtn.type = 'button';
@@ -209,6 +253,11 @@ export function createHud(
     shopTitleEl.textContent = text.shopTitle;
     shopCloseBtn.textContent = text.shopClose;
     langBtn.textContent = text.langToggle;
+    consentLabel.textContent = text.consentPrompt;
+    consentYesBtn.textContent = text.consentYes;
+    consentNoBtn.textContent = text.consentNo;
+    consentPrivacyLink.textContent = text.privacyLink;
+    privacySettingsLink.textContent = text.privacyLink;
     lastShopKey = '';
     lastEndingPhase = '';
     lastDisplayPct = -1;
@@ -434,7 +483,10 @@ export function createHud(
     totalHits: number,
     economy: EconomyState,
     muted: boolean,
-    reduceShake: boolean
+    reduceShake: boolean,
+    consent: ConsentState,
+    showConsentPrompt: boolean,
+    isPortal: boolean
   ): void {
     const clamped = Math.max(0, Math.min(100, seaViewPercent));
     let displayPct: number;
@@ -470,6 +522,9 @@ export function createHud(
 
     muteBtn.textContent = muted ? text.muteOn : text.muteOff;
     shakeBtn.textContent = reduceShake ? text.shakeOn : text.shakeOff;
+    statsBtn.textContent = consent === 'granted' ? text.statsOn : text.statsOff;
+    statsBtn.classList.toggle('hidden', isPortal);
+    consentBar.classList.toggle('hidden', !showConsentPrompt);
     shopDot.classList.toggle(
       'hidden',
       economy.endingPhase !== 'playing' || !hasAnyAffordableUpgrade(economy)
@@ -500,6 +555,7 @@ export function createHud(
     muteBtn.removeEventListener('click', callbacks.onToggleMute);
     shakeBtn.removeEventListener('click', callbacks.onToggleShake);
     langBtn.removeEventListener('click', callbacks.onToggleLang);
+    statsBtn.removeEventListener('click', callbacks.onToggleStatsConsent);
     root.remove();
   }
 

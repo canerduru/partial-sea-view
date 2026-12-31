@@ -8,6 +8,7 @@ Every third-party library or asset used in Partial Sea View must allow commercia
 | --- | --- | --- | --- |
 | three | MIT | https://github.com/mrdoob/three.js | WebGL2 renderer and 3D scene graph |
 | @dimforge/rapier3d-compat | Apache-2.0 | https://github.com/dimforge/rapier.js | Rigid-body physics for falling debris only |
+| posthog-js | MIT | https://github.com/PostHog/posthog-js | Lazy-loaded EU analytics SDK behind `src/analytics/` interface |
 
 ## Development & Test Tools
 

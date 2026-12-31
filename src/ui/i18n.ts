@@ -28,6 +28,12 @@ export interface Translations {
   shakeOn: string;
   shakeOff: string;
   langToggle: string;
+  consentPrompt: string;
+  consentYes: string;
+  consentNo: string;
+  privacyLink: string;
+  statsOn: string;
+  statsOff: string;
   weakSpotToast: string;
   collapseToast: (count: number, bonus: number) => string;
   styrofoamToast: string;
@@ -73,6 +79,12 @@ const EN: Translations = {
   shakeOn: 'Shake Off',
   shakeOff: 'Shake On',
   langToggle: 'TR',
+  consentPrompt: 'Allow anonymous play stats?',
+  consentYes: 'Yes',
+  consentNo: 'No',
+  privacyLink: 'Privacy',
+  statsOn: 'Stats On',
+  statsOff: 'Stats Off',
   weakSpotToast: 'Weak spot!',
   collapseToast: (count, bonus) =>
     bonus > 0 ? `Chunk collapse! ${count} fell (+${bonus})` : `Chunk collapse! ${count} fell`,
@@ -144,6 +156,12 @@ const TR: Translations = {
   shakeOn: 'Sarsıntı Kapalı',
   shakeOff: 'Sarsıntı Açık',
   langToggle: 'EN',
+  consentPrompt: 'Anonim oyun istatistiklerine izin ver?',
+  consentYes: 'Evet',
+  consentNo: 'Hayır',
+  privacyLink: 'Gizlilik',
+  statsOn: 'İst: Açık',
+  statsOff: 'İst: Kapalı',
   weakSpotToast: 'Zayıf nokta!',
   collapseToast: (count, bonus) =>
     bonus > 0 ? `Blok çöktü! ${count} taş (+${bonus})` : `Blok çöktü! ${count} taş`,
