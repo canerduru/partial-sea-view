@@ -18,4 +18,21 @@ describe('balance bots (50 seeds each)', () => {
     expect(random.median100).toBeGreaterThanOrEqual(180);
     expect(random.median100).toBeLessThanOrEqual(330);
   }, 30_000);
+
+  it('A/B compares default greedy vs ?workers=1 greedy across 50 seeds with 0 stuck states', () => {
+    const control = runBotSuite('greedy', 50, { workersEnabled: false });
+    const withWorkers = runBotSuite('greedy', 50, { workersEnabled: true });
+
+    console.log(
+      '\nA/B (?workers=1) comparison:\n' +
+        formatBotTable([
+          { ...control, archetype: 'greedy' },
+          { ...withWorkers, archetype: 'greedy' },
+        ]) +
+        '\n'
+    );
+
+    expect(control.stuckCount).toBe(0);
+    expect(withWorkers.stuckCount).toBe(0);
+  }, 30_000);
 });

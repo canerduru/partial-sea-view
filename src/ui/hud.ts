@@ -20,6 +20,7 @@ import {
   type UpgradeId,
 } from '../sim/economy';
 import type { ConsentState } from '../analytics/types';
+import type { WorkersState } from '../sim/workers';
 import type { Translations } from './i18n';
 
 export interface HudCallbacks {
@@ -47,7 +48,8 @@ export interface HudController {
     reduceShake: boolean,
     consent: ConsentState,
     showConsentPrompt: boolean,
-    isPortal: boolean
+    isPortal: boolean,
+    workers?: WorkersState
   ): void;
   showToast(message: string, tone?: 'normal' | 'gold' | 'pop'): void;
   dispose(): void;
@@ -126,7 +128,15 @@ export function createHud(
   scrapValue.className = 'scrap-value';
   scrapChip.append(scrapLabel, scrapValue);
 
-  leftStack.append(viewPanel, saleCard, scrapChip);
+  const workerChip = document.createElement('div');
+  workerChip.className = 'worker-chip hidden';
+  const workerDayLabel = document.createElement('strong');
+  workerDayLabel.className = 'worker-day-label';
+  const workerSubLabel = document.createElement('span');
+  workerSubLabel.className = 'worker-sub-label';
+  workerChip.append(workerDayLabel, workerSubLabel);
+
+  leftStack.append(viewPanel, saleCard, scrapChip, workerChip);
   root.appendChild(leftStack);
 
   // Top-right controls: Mute, Reduce Shake, EN/TR, Shop toggle.
@@ -487,7 +497,8 @@ export function createHud(
     reduceShake: boolean,
     consent: ConsentState,
     showConsentPrompt: boolean,
-    isPortal: boolean
+    isPortal: boolean,
+    workers?: WorkersState
   ): void {
     const clamped = Math.max(0, Math.min(100, seaViewPercent));
     let displayPct: number;
@@ -534,6 +545,25 @@ export function createHud(
 
     renderShop(economy);
     renderEnding(economy);
+
+    if (workers && workers.enabled && economy.endingPhase === 'playing') {
+      workerChip.classList.remove('hidden');
+      workerDayLabel.textContent =
+        workers.phase === 'night_patch'
+          ? text.nightLabel(workers.dayNumber)
+          : text.dayLabel(workers.dayNumber);
+      const conf = Math.ceil(workers.confiscatedSeconds);
+      if (conf > 0) {
+        workerSubLabel.textContent = text.confiscatedLabel(conf);
+        workerChip.classList.add('is-danger');
+      } else {
+        workerSubLabel.textContent =
+          workers.strikesThisDay > 0 ? `${workers.strikesThisDay}/3` : '';
+        workerChip.classList.remove('is-danger');
+      }
+    } else {
+      workerChip.classList.add('hidden');
+    }
   }
 
   function showToast(

@@ -52,6 +52,25 @@
       - `AUDIT PASS [crazygames]`: `7` files, `8.02 MiB` total, `critical_gz=2.25 MiB`, `release/partial-sea-view-crazygames.zip` (`3.00 MiB`, `index.html` at root, SDK v3 script present only here)
     - Playwright E2E (`workers: 1`): `11/11` PASS across `m3-analytics` (`3/3`), `m5-dressed` (`2/2`), `m6-release` (`4/4` including nested `/html/12345/` itch load, mocked + blocked CrazyGames SDK, `og-image.png` `1200x630`, and `?clip=1` 15s arc), and `smoke` (`2/2`, desktop `0 -> 100%` in `1.0m`, `[hammer-check]` `dist=2.4px`).
     - Visually inspected: `public/og-image.png`, `m6-clip-mid.png`, `m6-clip-end.png`, and refined `m2-100pct.png`.
+- **M7 (`?workers=1` night-patching workers A/B prototype, off by default)**:
+  - Pure TypeScript sim in `src/sim/workers.ts`, `src/sim/balance.ts`, `src/sim/wall.ts`, and `src/sim/sim.ts`:
+    - Strictly behind `?workers=1` flag (`workersEnabled: false` by default — zero change to normal play).
+    - Adds `patch_brick` (`HP = 1`, `scrap = 6`, double `plaster_brick` scrap) placed by `applyNightPatches()` at most `20%` (`floor(openedThisDay * 0.20)`) of cells opened that day, anchored to floor/side edges/alive neighbors so no brick ever floats.
+    - Max 2 patrolling workers along the lower slab once a first opening reaches `4%` sea view.
+    - Direct swing 3-strike penalties (falling debris / chunk collapses NEVER count): 1st strike helmet "TONK!" + `-10%` scrap; 2nd strike `-25%` scrap + `30s` tool confiscation; 3rd strike ends the day early into night patching.
+  - Visuals, audio & HUD: `src/render/workersMesh.ts` (stylized low-poly yellow hard hat, orange safety vest, comic springy helmet tilt on tonk, zero injury/blood), bright red danger aim marker when hovering a worker, dusk/night lighting dip, `playHelmetTonk()` in `src/audio/index.ts`, compact `Day N` / confiscation chip and EN/TR toasts in `src/ui/` (hidden when `?workers=1` is off).
+  - **50-seed A/B Bot Comparison (`greedy`)**:
+    | Variant | Runs | Stuck | Med 25% | Med 50% | Med 100% | Min–Max 100% | Avg Scrap | Unused |
+    | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+    | Default (`workers=0`) | 50 | 0 | 54.5s | 81.8s | 147.5s | 113–173s | 11696/2670 | none |
+    | `?workers=1` | 50 | 0 | 60.2s | 91.5s | 157.1s | 128–196s | 12770/2670 | none |
+  - **Verified**:
+    - `npm run typecheck`: PASS (`0` errors).
+    - `npm test`: PASS (`28/28` Vitest tests across 7 files including `workers.test.ts` and A/B bot comparison).
+    - `npm run release:all`: `AUDIT PASS` on `web` (`critical_gz=2.26 MiB`), `itch` (`3.00 MiB` zip), and `crazygames` (`3.00 MiB` zip).
+    - Desktop `?workers=1` stats: `97,064` tris (`<= 350k`), `85` draw calls (`<= 150`).
+    - Playwright E2E (`workers: 1`): `12/12` PASS across all 5 spec files (`0` console errors, `0` real warnings; `smoke` desktop `0->100%` `[hammer-check]` `dist=7.3px`).
+    - Visually inspected: `m7-workers-day.png` and `m7-workers-patched.png`.
 
 ### 50-Seed Bot Balance Table
 
@@ -70,9 +89,9 @@ After tuning pass 2 (`CELL_HP 3/5/13/18`, `CELL_SCRAP 2/3/8/10`, costs `160/380/
 | slow | 50 | 0 | 194.4s | 253.1s | 351.7s | 301–391s | 5263/2670 | none |
 
 ## Next
-- Real-device `?perf` FPS check by Caner on his Mac (`60 fps` target) and phone (`30 fps` target) at `http://127.0.0.1:5173/?perf`.
-- Live publishing (when Caner is ready): follow `docs/RELEASE.md` for Cloudflare Pages / Workers Static Assets (free, no card), itch.io ZIP (`release/partial-sea-view-itch.zip`), and CrazyGames ZIP (`release/partial-sea-view-crazygames.zip`).
-- After Caner approves M6: begin **M7** (`?workers=1` night-patching workers A/B prototype).
+- Real-device `?perf` FPS check by Caner on his Mac (`60 fps` target) and phone (`30 fps` target) at `http://127.0.0.1:5173/?perf`, plus A/B playtest of `http://127.0.0.1:5173/?workers=1&perf`.
+- Push M6 & M7 local commits to GitHub once Caner confirms.
+- Live publishing (when Caner is ready): follow `docs/RELEASE.md` for Cloudflare Pages / Workers Static Assets (free, no card), itch.io ZIP, and CrazyGames ZIP.
 
 ## Known Problems
 - Headless Chromium FPS numbers are software-rendered (SwiftShader) and are not valid real-device benchmarks.

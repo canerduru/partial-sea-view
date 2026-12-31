@@ -50,6 +50,7 @@ export interface DebrisController {
 const GREY_DEBRIS_COLORS: Record<CellMaterial, THREE.Color> = {
   plaster_brick: new THREE.Color('#8a8a8a'),
   bare_brick: new THREE.Color('#6f6f6f'),
+  patch_brick: new THREE.Color('#969696'),
   concrete_slab: new THREE.Color('#787878'),
   column: new THREE.Color('#666666'),
 };
@@ -57,6 +58,7 @@ const GREY_DEBRIS_COLORS: Record<CellMaterial, THREE.Color> = {
 const DRESSED_DEBRIS_COLORS: Record<CellMaterial, THREE.Color> = {
   plaster_brick: new THREE.Color('#b66a4b'),
   bare_brick: new THREE.Color('#9c4a30'),
+  patch_brick: new THREE.Color('#d49b7a'),
   concrete_slab: new THREE.Color('#9c9487'),
   column: new THREE.Color('#878075'),
 };

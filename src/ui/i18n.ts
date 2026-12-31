@@ -38,6 +38,11 @@ export interface Translations {
   collapseToast: (count: number, bonus: number) => string;
   styrofoamToast: string;
   copperPipeToast: (bonus: number) => string;
+  dayLabel: (day: number) => string;
+  nightLabel: (day: number) => string;
+  confiscatedLabel: (seconds: number) => string;
+  workerStrikeToast: (strike: 1 | 2 | 3, scrapLost: number) => string;
+  nightPatchToast: (count: number) => string;
   endingChoiceTitle: string;
   endingChoiceSub: (price: string) => string;
   sellButton: string;
@@ -90,6 +95,19 @@ const EN: Translations = {
     bonus > 0 ? `Chunk collapse! ${count} fell (+${bonus})` : `Chunk collapse! ${count} fell`,
   styrofoamToast: 'Contractor used styrofoam!',
   copperPipeToast: (bonus) => `Loose copper pipe! +${bonus} scrap`,
+  dayLabel: (day) => `Day ${day}`,
+  nightLabel: (day) => `Night ${day}...`,
+  confiscatedLabel: (s) => `Tool confiscated: ${s}s`,
+  workerStrikeToast: (strike, scrapLost) =>
+    strike === 1
+      ? `Helmet TONK! -${scrapLost} scrap (-10%)`
+      : strike === 2
+        ? `Helmet TONK! -${scrapLost} scrap & tool confiscated 30s`
+        : '3rd strike! Day ended early',
+  nightPatchToast: (count) =>
+    count > 0
+      ? `Night: workers patched ${count} cheap bricks (2x scrap!)`
+      : 'Night passed quietly',
   endingChoiceTitle: '100% Full Sea View',
   endingChoiceSub: (price) => `Estate agent updated the listing: ${price}`,
   sellButton: 'Sell the house',
@@ -167,6 +185,19 @@ const TR: Translations = {
     bonus > 0 ? `Blok çöktü! ${count} taş (+${bonus})` : `Blok çöktü! ${count} taş`,
   styrofoamToast: 'Müteahhit strafor doldurmuş!',
   copperPipeToast: (bonus) => `Bakır boru çıktı! +${bonus} hurda`,
+  dayLabel: (day) => `Gün ${day}`,
+  nightLabel: (day) => `Gece ${day}...`,
+  confiscatedLabel: (s) => `Alete el konuldu: ${s}sn`,
+  workerStrikeToast: (strike, scrapLost) =>
+    strike === 1
+      ? `Kask TONK! -${scrapLost} hurda (-%10)`
+      : strike === 2
+        ? `Kask TONK! -${scrapLost} hurda & 30sn el koyma`
+        : '3. ihlal! Gün erken bitti',
+  nightPatchToast: (count) =>
+    count > 0
+      ? `Gece: işçiler ${count} ucuz tuğla yamadılar (2x hurda!)`
+      : 'Gece sakin geçti',
   endingChoiceTitle: '%100 Tam Deniz Manzarası',
   endingChoiceSub: (price) => `Emlakçı ilanı güncelledi: ${price}`,
   sellButton: 'Evi sat',

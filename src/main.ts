@@ -54,6 +54,14 @@ interface DebugStateSummary {
   fullGameInterest: boolean;
   cols: number;
   rows: number;
+  workersEnabled: boolean;
+  dayNumber: number;
+  dayPhase: 'day' | 'night_patch';
+  strikesThisDay: number;
+  confiscatedSeconds: number;
+  lastNightPatchedCount: number;
+  patchBrickCount: number;
+  activeWorkerIds: number[];
 }
 
 interface DebugAnalyticsSummary {
@@ -71,6 +79,7 @@ interface DebugHandle {
   getStats(): RenderStats | null;
   getAnalyticsState(): DebugAnalyticsSummary;
   getWallScreenPoint(col: number, row: number): { x: number; y: number } | null;
+  getWorkerScreenPoint(workerId?: number): { x: number; y: number } | null;
   getToolTipScreenPoint(): { x: number; y: number } | null;
   getLastImpactToolTipScreenPoint(): { x: number; y: number } | null;
   getAliveCells(): Array<{ col: number; row: number }>;
@@ -110,12 +119,13 @@ async function start(): Promise<void> {
 
   const params = new URLSearchParams(window.location.search);
   const clipMode = params.get('clip') === '1';
+  const workersEnabled = params.get('workers') === '1' && !clipMode;
   const clipDirector = clipMode ? createClipDirector() : null;
   const platform = createPlatform();
   await platform.init();
   const isPortal = platform.id !== 'web';
   const input = createInputController(canvas);
-  const sim = createSim(parseSeed());
+  const sim = createSim(parseSeed(), { workersEnabled });
 
   let locale: Locale =
     platform.storageGet('psv_locale') === 'tr'
@@ -174,7 +184,8 @@ async function start(): Promise<void> {
       reduceShake,
       analytics.getConsent(),
       !loadingState && analytics.requiresConsentPrompt(),
-      isPortal
+      isPortal,
+      sim.state.workers
     );
     debugEventsOverlay?.refreshStatus();
   }
@@ -246,6 +257,14 @@ async function start(): Promise<void> {
         if (!clipMode) {
           analytics.track('full_game_interest');
         }
+      } else if (ev.type === 'worker_hit') {
+        audio.playHelmetTonk();
+        hud.showToast(text.workerStrikeToast(ev.strike, ev.scrapLost), 'gold');
+      } else if (ev.type === 'night_started') {
+        renderer?.syncWall(sim.state.wall);
+        hud.showToast(text.nightPatchToast(ev.patchedCount), 'pop');
+      } else if (ev.type === 'day_started') {
+        renderer?.syncWall(sim.state.wall);
       }
     }
 
@@ -353,6 +372,16 @@ async function start(): Promise<void> {
         fullGameInterest: sim.state.economy.fullGameInterest,
         cols: sim.state.wall.cols,
         rows: sim.state.wall.rows,
+        workersEnabled: sim.state.workers.enabled,
+        dayNumber: sim.state.workers.dayNumber,
+        dayPhase: sim.state.workers.phase,
+        strikesThisDay: sim.state.workers.strikesThisDay,
+        confiscatedSeconds: sim.state.workers.confiscatedSeconds,
+        lastNightPatchedCount: sim.state.workers.lastNightPatchedCount,
+        patchBrickCount: sim.state.wall.cells.filter(
+          (c) => c.stage !== 'gone' && c.material === 'patch_brick'
+        ).length,
+        activeWorkerIds: sim.state.workers.workers.map((w) => w.id),
       };
     },
     getStats: () => (lastStats ? { ...lastStats } : null),
@@ -365,6 +394,8 @@ async function start(): Promise<void> {
     }),
     getWallScreenPoint: (col: number, row: number) =>
       renderer ? renderer.projectWallCellToScreen(col, row) : null,
+    getWorkerScreenPoint: (workerId = 1) =>
+      renderer ? renderer.projectWorkerToScreen(workerId) : null,
     getToolTipScreenPoint: () =>
       renderer ? renderer.getToolTipScreenPoint() : null,
     getLastImpactToolTipScreenPoint: () =>
@@ -380,7 +411,12 @@ async function start(): Promise<void> {
         latchedTrigger = true;
       }
       if (latchedTrigger && renderer && fi.pointerInside) {
-        const aim = renderer.raycastWall(fi.ndcX, fi.ndcY, sim.state.wall);
+        const aim = renderer.raycastWall(
+          fi.ndcX,
+          fi.ndcY,
+          sim.state.wall,
+          sim.state.workers
+        );
         const startEvents = stepSim(sim, {
           aimCol: aim ? aim.col : null,
           aimRow: aim ? aim.row : null,
@@ -395,7 +431,9 @@ async function start(): Promise<void> {
         if (
           sim.state.swingPhase === 'idle' &&
           sim.state.hitCooldown <= 0 &&
-          sim.state.impactFreezeTicks <= 0
+          sim.state.impactFreezeTicks <= 0 &&
+          sim.state.workers.confiscatedSeconds <= 0 &&
+          sim.state.workers.phase === 'day'
         ) {
           break;
         }
@@ -426,6 +464,7 @@ async function start(): Promise<void> {
     initialWall: sim.state.wall,
     seed: sim.state.seed,
     greyMode: params.get('grey') === '1',
+    workersEnabled,
   });
   renderer.setReduceShake(reduceShake);
 
@@ -520,13 +559,23 @@ async function start(): Promise<void> {
     );
 
     const aimTarget = frameInput.pointerInside
-      ? renderer.raycastWall(frameInput.ndcX, frameInput.ndcY, sim.state.wall)
+      ? renderer.raycastWall(
+          frameInput.ndcX,
+          frameInput.ndcY,
+          sim.state.wall,
+          sim.state.workers
+        )
       : null;
     const isHoverWeak =
       aimTarget !== null &&
+      aimTarget.workerId === null &&
       sim.state.wall.weakSpotIndex ===
         aimTarget.row * sim.state.wall.cols + aimTarget.col;
-    renderer.setAimMarker(aimTarget, isHoverWeak);
+    renderer.setAimMarker(
+      aimTarget,
+      isHoverWeak,
+      aimTarget !== null && aimTarget.workerId !== null
+    );
 
     accumulator += clampedDt;
     while (accumulator >= FIXED_DT) {

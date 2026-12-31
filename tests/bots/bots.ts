@@ -11,6 +11,7 @@ import {
 } from '../../src/sim/economy';
 import { createRng } from '../../src/sim/rng';
 import { createSim, purchaseUpgrade, stepSim } from '../../src/sim/sim';
+import { findWorkerAtCell } from '../../src/sim/workers';
 
 export type BotArchetype = 'greedy' | 'random' | 'slow';
 
@@ -56,12 +57,17 @@ function median(values: number[]): number {
   return sorted[mid]!;
 }
 
+export interface BotRunOptions {
+  workersEnabled?: boolean;
+}
+
 export function runBot(
   archetype: BotArchetype,
   seed: number,
-  maxSeconds = 900
+  maxSeconds = 900,
+  options: BotRunOptions = {}
 ): BotRunResult {
-  const sim = createSim(seed);
+  const sim = createSim(seed, { workersEnabled: Boolean(options.workersEnabled) });
   const botRng = createRng(seed * 997 + 13);
   const maxTicks = Math.ceil(maxSeconds / FIXED_DT);
 
@@ -122,9 +128,13 @@ export function runBot(
       continue;
     }
 
-    // Aim selection (when idle).
-    if (st.swingPhase === 'idle' && st.hitCooldown <= 0) {
-      const alive = st.wall.cells.filter((c) => c.stage !== 'gone');
+      // Aim selection (when idle).
+    if (st.swingPhase === 'idle' && st.hitCooldown <= 0 && st.workers.phase === 'day' && st.workers.confiscatedSeconds <= 0) {
+      const alive = st.wall.cells.filter(
+        (c) =>
+          c.stage !== 'gone' &&
+          (!st.workers.enabled || !findWorkerAtCell(st.workers, c.col, c.row))
+      );
       if (alive.length === 0) {
         stepSim(sim);
         continue;
@@ -135,7 +145,11 @@ export function runBot(
           st.wall.weakSpotIndex !== null
             ? st.wall.cells[st.wall.weakSpotIndex]
             : null;
-        if (weakCell && weakCell.stage !== 'gone') {
+        if (
+          weakCell &&
+          weakCell.stage !== 'gone' &&
+          (!st.workers.enabled || !findWorkerAtCell(st.workers, weakCell.col, weakCell.row))
+        ) {
           currentAimCol = weakCell.col;
           currentAimRow = weakCell.row;
         } else {
@@ -188,11 +202,12 @@ export function runBot(
 
 export function runBotSuite(
   archetype: BotArchetype,
-  seedCount = 50
+  seedCount = 50,
+  options: BotRunOptions = {}
 ): BotSummary {
   const results: BotRunResult[] = [];
   for (let s = 1; s <= seedCount; s += 1) {
-    results.push(runBot(archetype, s));
+    results.push(runBot(archetype, s, 900, options));
   }
 
   const t25 = results.map((r) => r.timeTo25).filter((v): v is number => v !== null);

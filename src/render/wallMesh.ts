@@ -36,6 +36,7 @@ export interface WallMeshController {
 const GREY_INTACT_COLORS: Record<CellMaterial, THREE.Color> = {
   plaster_brick: new THREE.Color('#c2c2c2'),
   bare_brick: new THREE.Color('#8f8f8f'),
+  patch_brick: new THREE.Color('#a8a8a8'),
   concrete_slab: new THREE.Color('#9c9c9c'),
   column: new THREE.Color('#888888'),
 };
@@ -43,6 +44,7 @@ const GREY_INTACT_COLORS: Record<CellMaterial, THREE.Color> = {
 const GREY_CRACKED_COLORS: Record<CellMaterial, THREE.Color> = {
   plaster_brick: new THREE.Color('#707070'),
   bare_brick: new THREE.Color('#5a5a5a'),
+  patch_brick: new THREE.Color('#868686'),
   concrete_slab: new THREE.Color('#666666'),
   column: new THREE.Color('#585858'),
 };
@@ -51,6 +53,7 @@ const GREY_CRACKED_COLORS: Record<CellMaterial, THREE.Color> = {
 const DRESSED_INTACT_COLORS: Record<CellMaterial, THREE.Color> = {
   plaster_brick: new THREE.Color('#d8ccb6'),
   bare_brick: new THREE.Color('#b05638'),
+  patch_brick: new THREE.Color('#e6b89c'),
   concrete_slab: new THREE.Color('#b3aa9c'),
   column: new THREE.Color('#a39b8e'),
 };
@@ -58,6 +61,7 @@ const DRESSED_INTACT_COLORS: Record<CellMaterial, THREE.Color> = {
 const DRESSED_CRACKED_COLORS: Record<CellMaterial, THREE.Color> = {
   plaster_brick: new THREE.Color('#b5583a'),
   bare_brick: new THREE.Color('#863e28'),
+  patch_brick: new THREE.Color('#c88e6e'),
   concrete_slab: new THREE.Color('#7c766d'),
   column: new THREE.Color('#746e66'),
 };

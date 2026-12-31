@@ -181,6 +181,25 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+.worker-chip {
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: rgba(24, 30, 38, 0.86);
+  color: #fde68a;
+  border: 1px solid rgba(253, 230, 138, 0.32);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+}
+
+.worker-chip.is-danger {
+  background: rgba(127, 29, 29, 0.9);
+  color: #fecaca;
+  border-color: rgba(248, 113, 113, 0.55);
+}
+
 .hud-top-right {
   position: fixed;
   top: max(10px, env(safe-area-inset-top));

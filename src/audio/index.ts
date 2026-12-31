@@ -17,6 +17,7 @@ export interface AudioController {
   playShopBuy(): void;
   playPriceTick(): void;
   playEndingChord(): void;
+  playHelmetTonk(): void;
   dispose(): void;
 }
 
@@ -308,6 +309,34 @@ export function createAudioController(options: AudioOptions = {}): AudioControll
     });
   }
 
+  function playHelmetTonk(): void {
+    const context = ensureContext();
+    if (!context) return;
+    const now = context.currentTime;
+    // Comic hollow metallic-plastic hard-hat "TONK!"
+    const osc = context.createOscillator();
+    const g = context.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(640, now);
+    osc.frequency.exponentialRampToValueAtTime(215, now + 0.14);
+    g.gain.setValueAtTime(0.28, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+    osc.connect(g).connect(context.destination);
+    osc.start(now);
+    osc.stop(now + 0.26);
+
+    const overtone = context.createOscillator();
+    const og = context.createGain();
+    overtone.type = 'sine';
+    overtone.frequency.setValueAtTime(980, now);
+    overtone.frequency.exponentialRampToValueAtTime(520, now + 0.18);
+    og.gain.setValueAtTime(0.14, now);
+    og.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+    overtone.connect(og).connect(context.destination);
+    overtone.start(now);
+    overtone.stop(now + 0.24);
+  }
+
   function dispose(): void {
     if (ctx) {
       ctx.close().catch(() => {
@@ -328,6 +357,7 @@ export function createAudioController(options: AudioOptions = {}): AudioControll
     playShopBuy,
     playPriceTick,
     playEndingChord,
+    playHelmetTonk,
     dispose,
   };
 }

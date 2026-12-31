@@ -15,6 +15,7 @@ import {
 import type { ToolId } from '../sim/economy';
 import type { SimEvent, SimRenderSnapshot } from '../sim/sim';
 import { findHittableCell, type WallEvent, type WallState } from '../sim/wall';
+import { findWorkerAtCell, type WorkersState } from '../sim/workers';
 import { createCrackDecals } from './cracks';
 import { createDebrisPool, type DebrisController } from './debris';
 import { createParticleSystem } from './particles';
@@ -22,6 +23,7 @@ import { createSeaMaterial } from './shaders/sea';
 import { createSkyDome } from './shaders/sky';
 import { createDressedMaterial, GLB_MATERIAL_SPECS } from './shaders/surface';
 import { createWallMesh, type WallMeshController } from './wallMesh';
+import { createWorkersMesh } from './workersMesh';
 
 export interface RenderStats {
   triangles: number;
@@ -38,12 +40,22 @@ export interface AimTarget {
   col: number;
   row: number;
   worldPoint: THREE.Vector3;
+  workerId: number | null;
 }
 
 export interface GameRenderer {
   resize(width: number, height: number): void;
-  raycastWall(ndcX: number, ndcY: number, wall: WallState): AimTarget | null;
-  setAimMarker(target: AimTarget | null, isWeakSpot?: boolean): void;
+  raycastWall(
+    ndcX: number,
+    ndcY: number,
+    wall: WallState,
+    workers?: WorkersState
+  ): AimTarget | null;
+  setAimMarker(
+    target: AimTarget | null,
+    isWeakSpot?: boolean,
+    isWorkerDanger?: boolean
+  ): void;
   setWeakSpot(wall: WallState): void;
   setActiveTool(toolId: ToolId): void;
   setReduceShake(enabled: boolean): void;
@@ -59,6 +71,7 @@ export interface GameRenderer {
     alpha: number
   ): RenderStats;
   projectWallCellToScreen(col: number, row: number): { x: number; y: number };
+  projectWorkerToScreen(workerId: number): { x: number; y: number } | null;
   getToolTipScreenPoint(): { x: number; y: number } | null;
   getLastImpactToolTipScreenPoint(): { x: number; y: number } | null;
   dispose(): void;
@@ -70,6 +83,7 @@ export interface RendererOptions {
   initialWall: WallState;
   seed: number;
   greyMode?: boolean;
+  workersEnabled?: boolean;
 }
 
 function lerp(a: number, b: number, t: number): number {
@@ -289,7 +303,14 @@ const KNOWN_SCENE_OBJECTS = new Set<string>([
 export async function createSceneRenderer(
   options: RendererOptions
 ): Promise<GameRenderer> {
-  const { canvas, isMobile, initialWall, seed, greyMode = false } = options;
+  const {
+    canvas,
+    isMobile,
+    initialWall,
+    seed,
+    greyMode = false,
+    workersEnabled = false,
+  } = options;
   const dressed = !greyMode;
 
   const renderer = new THREE.WebGLRenderer({
@@ -566,6 +587,11 @@ export async function createSceneRenderer(
   );
   scene.add(debris.group);
 
+  const workersMesh = workersEnabled ? createWorkersMesh() : null;
+  if (workersMesh) {
+    scene.add(workersMesh.group);
+  }
+
   // Subtle aim ring on hovered masonry cell.
   const aimGeo = new THREE.RingGeometry(0.14, 0.2, 20);
   const aimMat = new THREE.MeshBasicMaterial({
@@ -710,9 +736,13 @@ export async function createSceneRenderer(
   function raycastWall(
     ndcX: number,
     ndcY: number,
-    wall: WallState
+    wall: WallState,
+    workers?: WorkersState
   ): AimTarget | null {
     if (eveningMode) {
+      return null;
+    }
+    if (workers?.enabled && workers.phase === 'night_patch') {
       return null;
     }
     ndcVec.set(ndcX, ndcY);
@@ -730,6 +760,16 @@ export async function createSceneRenderer(
       }
     }
 
+    const workerHit = workers ? findWorkerAtCell(workers, hit.col, hit.row) : null;
+    if (workerHit) {
+      return {
+        col: hit.col,
+        row: hit.row,
+        worldPoint: hit.worldPoint,
+        workerId: workerHit.id,
+      };
+    }
+
     const hittable = findHittableCell(wall, hit.col, hit.row);
     if (!hittable) {
       return null;
@@ -739,17 +779,34 @@ export async function createSceneRenderer(
       col: hittable.col,
       row: hittable.row,
       worldPoint: hit.worldPoint,
+      workerId: null,
     };
   }
 
-  function setAimMarker(target: AimTarget | null, isWeakSpot = false): void {
+  function setAimMarker(
+    target: AimTarget | null,
+    isWeakSpot = false,
+    isWorkerDanger = false
+  ): void {
     if (!target || eveningMode) {
       aimMarker.visible = false;
       return;
     }
     const center = wallMesh.getCellWorldCenter(target.col, target.row);
-    aimMarker.position.set(center.x, center.y, wallBounds.extent.z + 0.31);
-    aimMat.color.setHex(isWeakSpot ? 0xffd27d : 0xffffff);
+    aimMarker.position.set(
+      center.x,
+      center.y,
+      wallBounds.extent.z + (isWorkerDanger ? 0.85 : 0.31)
+    );
+    if (isWorkerDanger) {
+      aimMat.color.setHex(0xef4444);
+      aimMat.opacity = 0.95;
+      aimMarker.scale.set(1.55, 1.55, 1);
+    } else {
+      aimMat.color.setHex(isWeakSpot ? 0xffd27d : 0xffffff);
+      aimMat.opacity = 0.72;
+      aimMarker.scale.set(1, 1, 1);
+    }
     aimMarker.visible = true;
   }
 
@@ -1068,11 +1125,46 @@ export async function createSceneRenderer(
     guletPos.y += Math.sin(elapsed * GULET_DRIFT.bobSpeed) * GULET_DRIFT.bobAmplitude;
     guletObj.position.copy(guletPos);
 
-    if (skyDome) {
-      skyDome.update(camera.position, elapsed, eveningBlend);
+    // Hide tool rig while confiscated or during night patch transition.
+    const toolHidden =
+      eveningMode ||
+      (curr.workers.enabled &&
+        (curr.workers.confiscatedSeconds > 0 ||
+          curr.workers.phase === 'night_patch'));
+    hammerRig.visible = !toolHidden;
+
+    if (workersMesh) {
+      workersMesh.sync(
+        curr.workers,
+        wallBounds.origin,
+        wallMesh.cellWidth,
+        wallMesh.cellHeight,
+        wallBounds.extent.z,
+        eveningMode
+      );
     }
-    if (seaShader) {
-      seaShader.update(elapsed, eveningBlend, fog.color);
+
+    // Brief dusk/night dim during ?workers=1 night patching (never interferes with 100% sunset).
+    if (!eveningMode && curr.workers.enabled) {
+      const isNight = curr.workers.phase === 'night_patch';
+      const nightFactor = isNight ? 0.85 : 0;
+      const targetSun = isNight ? 0.55 : dressed ? 2.25 : 2.0;
+      const targetHemi = isNight ? 0.32 : dressed ? 0.72 : 0.85;
+      sun.intensity = lerp(sun.intensity, targetSun, 0.25);
+      hemi.intensity = lerp(hemi.intensity, targetHemi, 0.25);
+      if (skyDome) {
+        skyDome.update(camera.position, elapsed, nightFactor);
+      }
+      if (seaShader) {
+        seaShader.update(elapsed, nightFactor, fog.color);
+      }
+    } else {
+      if (skyDome) {
+        skyDome.update(camera.position, elapsed, eveningBlend);
+      }
+      if (seaShader) {
+        seaShader.update(elapsed, eveningBlend, fog.color);
+      }
     }
 
     debris.renderInterpolated(t);
@@ -1126,12 +1218,26 @@ export async function createSceneRenderer(
     };
   }
 
+  function projectWorkerToScreen(workerId: number): { x: number; y: number } | null {
+    if (!workersMesh) return null;
+    const world = workersMesh.getWorkerWorldCenter(workerId);
+    if (!world) return null;
+    camera.updateMatrixWorld(true);
+    world.project(camera);
+    const rect = canvas.getBoundingClientRect();
+    return {
+      x: rect.left + (world.x * 0.5 + 0.5) * rect.width,
+      y: rect.top + (-world.y * 0.5 + 0.5) * rect.height,
+    };
+  }
+
   function dispose(): void {
     canvas.removeEventListener('webglcontextlost', onContextLost);
     wallMesh.dispose();
     cracks.dispose();
     particles.dispose();
     debris.dispose();
+    workersMesh?.dispose();
     skyDome?.dispose();
     seaShader?.dispose();
     for (const mat of materialCache.values()) {
@@ -1174,6 +1280,7 @@ export async function createSceneRenderer(
     updateParallax,
     render,
     projectWallCellToScreen,
+    projectWorkerToScreen,
     getToolTipScreenPoint,
     getLastImpactToolTipScreenPoint: () =>
       lastImpactTip ? { x: lastImpactTip.x, y: lastImpactTip.y } : null,
