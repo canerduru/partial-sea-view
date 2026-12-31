@@ -9,10 +9,12 @@
     "build": "vite build",
     "build:web": "VITE_PLATFORM=web vite build --base=./",
     "preview": "vite preview",
+    "assets": "/Applications/Blender.app/Contents/MacOS/Blender --background --python tools/blender/blockout.py",
     "test": "vitest run",
     "test:e2e": "playwright test"
   },
   "dependencies": {
+    "@dimforge/rapier3d-compat": "^0.21.0",
     "three": "^0.188.0"
   },
   "devDependencies": {
