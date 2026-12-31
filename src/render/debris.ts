@@ -9,6 +9,7 @@ import * as THREE from 'three';
 import { DEBRIS_POOL, FIXED_DT } from '../sim/balance';
 import { createRng } from '../sim/rng';
 import type { CellMaterial } from '../sim/wall';
+import { createDressedMaterial } from './shaders/surface';
 
 interface DebrisBody {
   active: boolean;
@@ -46,11 +47,18 @@ export interface DebrisController {
   dispose(): void;
 }
 
-const DEBRIS_COLORS: Record<CellMaterial, THREE.Color> = {
+const GREY_DEBRIS_COLORS: Record<CellMaterial, THREE.Color> = {
   plaster_brick: new THREE.Color('#8a8a8a'),
   bare_brick: new THREE.Color('#6f6f6f'),
   concrete_slab: new THREE.Color('#787878'),
   column: new THREE.Color('#666666'),
+};
+
+const DRESSED_DEBRIS_COLORS: Record<CellMaterial, THREE.Color> = {
+  plaster_brick: new THREE.Color('#b66a4b'),
+  bare_brick: new THREE.Color('#9c4a30'),
+  concrete_slab: new THREE.Color('#9c9487'),
+  column: new THREE.Color('#878075'),
 };
 
 function createDebrisGeo(seed: number): THREE.BufferGeometry {
@@ -74,8 +82,10 @@ function createDebrisGeo(seed: number): THREE.BufferGeometry {
 export async function createDebrisPool(
   isMobile: boolean,
   floorAnchor: THREE.Vector3,
-  seed: number = 707
+  seed: number = 707,
+  dressed: boolean = false
 ): Promise<DebrisController> {
+  const debrisColors = dressed ? DRESSED_DEBRIS_COLORS : GREY_DEBRIS_COLORS;
   const poolSize = isMobile ? DEBRIS_POOL.mobile : DEBRIS_POOL.desktop;
   const rng = createRng(seed);
 
@@ -133,11 +143,13 @@ export async function createDebrisPool(
   const group = new THREE.Group();
   group.name = 'DEBRIS_pool';
 
-  const mat = new THREE.MeshStandardMaterial({
-    color: 0xffffff,
-    roughness: 0.92,
-    metalness: 0.0,
-  });
+  const mat = dressed
+    ? createDressedMaterial('DEBRIS_mat', 0xffffff, 'concrete', 0.94, 0.0, isMobile)
+    : new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        roughness: 0.92,
+        metalness: 0.0,
+      });
 
   const variantCount = 3;
   const perVariant = Math.ceil(poolSize / variantCount);
@@ -317,7 +329,7 @@ export async function createDebrisPool(
       body.fallbackAngVel.set(ax, ay, az);
     }
 
-    body.color.copy(DEBRIS_COLORS[material]);
+    body.color.copy(debrisColors[material]);
     const mesh = meshes[body.meshIndex];
     if (mesh) {
       mesh.setColorAt(body.slotIndex, body.color);

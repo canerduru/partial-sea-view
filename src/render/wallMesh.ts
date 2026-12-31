@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { WALL_GRID } from '../sim/balance';
 import { createRng } from '../sim/rng';
 import type { CellMaterial, WallCell, WallEvent, WallState } from '../sim/wall';
+import { createDressedMaterial } from './shaders/surface';
 
 export interface WallBounds {
   origin: THREE.Vector3; // min (x, y, z)
@@ -31,19 +32,34 @@ export interface WallMeshController {
   dispose(): void;
 }
 
-// Strictly neutral greyscale palette for M1 blockout.
-const INTACT_COLORS: Record<CellMaterial, THREE.Color> = {
+// Neutral greyscale palette for ?grey=1 blockout comparison.
+const GREY_INTACT_COLORS: Record<CellMaterial, THREE.Color> = {
   plaster_brick: new THREE.Color('#c2c2c2'),
   bare_brick: new THREE.Color('#8f8f8f'),
   concrete_slab: new THREE.Color('#9c9c9c'),
   column: new THREE.Color('#888888'),
 };
 
-const CRACKED_COLORS: Record<CellMaterial, THREE.Color> = {
+const GREY_CRACKED_COLORS: Record<CellMaterial, THREE.Color> = {
   plaster_brick: new THREE.Color('#707070'),
   bare_brick: new THREE.Color('#5a5a5a'),
   concrete_slab: new THREE.Color('#666666'),
   column: new THREE.Color('#585858'),
+};
+
+// Dressed Aegean palette: warm cream plaster over terracotta hollow brick & concrete.
+const DRESSED_INTACT_COLORS: Record<CellMaterial, THREE.Color> = {
+  plaster_brick: new THREE.Color('#d8ccb6'),
+  bare_brick: new THREE.Color('#b05638'),
+  concrete_slab: new THREE.Color('#b3aa9c'),
+  column: new THREE.Color('#a39b8e'),
+};
+
+const DRESSED_CRACKED_COLORS: Record<CellMaterial, THREE.Color> = {
+  plaster_brick: new THREE.Color('#b5583a'),
+  bare_brick: new THREE.Color('#863e28'),
+  concrete_slab: new THREE.Color('#7c766d'),
+  column: new THREE.Color('#746e66'),
 };
 
 function createBrokenBlockVariant(seed: number): THREE.BufferGeometry {
@@ -56,8 +72,8 @@ function createBrokenBlockVariant(seed: number): THREE.BufferGeometry {
   const pos = base.attributes.position as THREE.BufferAttribute;
 
   // Slightly taper edges along X/Y per variant without warping front quads diagonally.
-  const topScale = 0.94 + rng.next() * 0.1;
-  const bottomScale = 0.94 + rng.next() * 0.1;
+  const topScale = 0.97 + rng.next() * 0.06;
+  const bottomScale = 0.97 + rng.next() * 0.06;
   for (let i = 0; i < pos.count; i += 1) {
     const x = pos.getX(i);
     const y = pos.getY(i);
@@ -72,10 +88,20 @@ function createBrokenBlockVariant(seed: number): THREE.BufferGeometry {
   return faceted;
 }
 
+export interface WallMeshOptions {
+  dressed?: boolean;
+  isMobile?: boolean;
+}
+
 export function createWallMesh(
   bounds: WallBounds,
-  initialWall: WallState
+  initialWall: WallState,
+  options: WallMeshOptions = {}
 ): WallMeshController {
+  const { dressed = false, isMobile = false } = options;
+  const intactPalette = dressed ? DRESSED_INTACT_COLORS : GREY_INTACT_COLORS;
+  const crackedPalette = dressed ? DRESSED_CRACKED_COLORS : GREY_CRACKED_COLORS;
+
   const { cols, rows } = initialWall;
   const wallWidth = bounds.extent.x - bounds.origin.x;
   const wallHeight = bounds.extent.y - bounds.origin.y;
@@ -86,11 +112,20 @@ export function createWallMesh(
   const group = new THREE.Group();
   group.name = 'WALL_breakable';
 
-  const material = new THREE.MeshStandardMaterial({
-    color: 0xffffff,
-    roughness: 0.9,
-    metalness: 0.0,
-  });
+  const material = dressed
+    ? createDressedMaterial(
+        'WALL_breakable_mat',
+        0xffffff,
+        'plaster',
+        0.92,
+        0.0,
+        isMobile
+      )
+    : new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        roughness: 0.9,
+        metalness: 0.0,
+      });
 
   const variantCount = WALL_GRID.variants;
   const variantGeos: THREE.BufferGeometry[] = [];
@@ -156,15 +191,18 @@ export function createWallMesh(
       bounds.origin.y + (cell.row + 0.5) * cellHeight + cell.jitterY,
       planeZ + cell.jitterZ + (cell.stage === 'cracked' ? -0.04 : 0)
     );
+    const isEdge = cell.col === 0 || cell.col === cols - 1 || cell.row === 0 || cell.row === rows - 1;
     // Keep organic rotation variations subtle so the torn wall reads cleanly.
-    const zRot = (cell.rotStep % 2 === 0 ? 1 : -1) * ((cell.rotStep * 0.045) - 0.06);
+    const zRot = isEdge
+      ? 0
+      : (cell.rotStep % 2 === 0 ? 1 : -1) * (cell.rotStep * 0.045 - 0.06);
     const yRot = cell.rotStep >= 2 ? Math.PI : 0;
     tempEuler.set(0, yRot, isStructural ? zRot * 0.35 : zRot);
     tempQuat.setFromEuler(tempEuler);
 
     tempScale.set(
-      cellWidth * (cell.stage === 'cracked' ? 0.92 : 1.02),
-      cellHeight * (cell.stage === 'cracked' ? 0.92 : 1.02),
+      cellWidth * (cell.stage === 'cracked' ? 0.97 : 1.065),
+      cellHeight * (cell.stage === 'cracked' ? 0.97 : 1.065),
       baseDepth * stageScale
     );
     tempMatrix.compose(tempPos, tempQuat, tempScale);
@@ -172,8 +210,8 @@ export function createWallMesh(
 
     const color =
       cell.stage === 'cracked'
-        ? CRACKED_COLORS[cell.material]
-        : INTACT_COLORS[cell.material];
+        ? crackedPalette[cell.material]
+        : intactPalette[cell.material];
     mesh.setColorAt(slot, color);
     return true;
   }

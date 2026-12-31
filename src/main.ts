@@ -70,6 +70,7 @@ interface DebugHandle {
   getAnalyticsState(): DebugAnalyticsSummary;
   getWallScreenPoint(col: number, row: number): { x: number; y: number } | null;
   getToolTipScreenPoint(): { x: number; y: number } | null;
+  getLastImpactToolTipScreenPoint(): { x: number; y: number } | null;
   getAliveCells(): Array<{ col: number; row: number }>;
   /**
    * Test-only helper: consumes a pending real pointerdown if queued and
@@ -339,6 +340,8 @@ async function start(): Promise<void> {
       renderer ? renderer.projectWallCellToScreen(col, row) : null,
     getToolTipScreenPoint: () =>
       renderer ? renderer.getToolTipScreenPoint() : null,
+    getLastImpactToolTipScreenPoint: () =>
+      renderer ? renderer.getLastImpactToolTipScreenPoint() : null,
     getAliveCells: () =>
       sim.state.wall.cells
         .filter((c) => c.stage !== 'gone')
@@ -382,6 +385,7 @@ async function start(): Promise<void> {
     isMobile: platform.isMobile(),
     initialWall: sim.state.wall,
     seed: sim.state.seed,
+    greyMode: params.get('grey') === '1',
   });
   renderer.setReduceShake(reduceShake);
 

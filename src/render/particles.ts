@@ -27,7 +27,10 @@ export interface ParticleSystem {
   dispose(): void;
 }
 
-export function createParticleSystem(isMobile: boolean): ParticleSystem {
+export function createParticleSystem(
+  isMobile: boolean,
+  dressed: boolean = false
+): ParticleSystem {
   const dustCount = isMobile ? PARTICLES.dustPoolMobile : PARTICLES.dustPoolDesktop;
   const chipCount = isMobile ? PARTICLES.chipPoolMobile : PARTICLES.chipPoolDesktop;
   const rng = createRng(404);
@@ -37,11 +40,11 @@ export function createParticleSystem(isMobile: boolean): ParticleSystem {
 
   const dustGeo = new THREE.IcosahedronGeometry(0.18, 0);
   const dustMat = new THREE.MeshStandardMaterial({
-    color: 0xd8dce0,
+    color: dressed ? 0xdfd5c5 : 0xd8dce0,
     roughness: 1.0,
     metalness: 0.0,
     transparent: true,
-    opacity: 0.55,
+    opacity: dressed ? 0.58 : 0.55,
     depthWrite: false,
   });
   const dustMesh = new THREE.InstancedMesh(dustGeo, dustMat, dustCount);
@@ -52,7 +55,7 @@ export function createParticleSystem(isMobile: boolean): ParticleSystem {
 
   const chipGeo = new THREE.BoxGeometry(0.065, 0.045, 0.055);
   const chipMat = new THREE.MeshStandardMaterial({
-    color: 0x707478,
+    color: dressed ? 0xffffff : 0x707478,
     roughness: 0.9,
     metalness: 0.0,
   });
@@ -61,6 +64,9 @@ export function createParticleSystem(isMobile: boolean): ParticleSystem {
   chipMesh.castShadow = false;
   chipMesh.receiveShadow = false;
   group.add(chipMesh);
+
+  const chipTerra = new THREE.Color('#a85c42');
+  const chipPlaster = new THREE.Color('#c8bda9');
 
   const zeroMat = new THREE.Matrix4().makeScale(0, 0, 0);
   const dustSlots: ParticleSlot[] = [];
@@ -145,6 +151,15 @@ export function createParticleSystem(isMobile: boolean): ParticleSystem {
         (rng.next() * 2 - 1) * 14
       );
       slot.baseScale = 0.7 + rng.next() * 1.0;
+      if (dressed) {
+        chipMesh.setColorAt(
+          chipCursor === 0 ? chipCount - 1 : chipCursor - 1,
+          rng.next() < 0.62 ? chipTerra : chipPlaster
+        );
+        if (chipMesh.instanceColor) {
+          chipMesh.instanceColor.needsUpdate = true;
+        }
+      }
     }
   }
 

@@ -18,6 +18,9 @@ import { findHittableCell, type WallEvent, type WallState } from '../sim/wall';
 import { createCrackDecals } from './cracks';
 import { createDebrisPool, type DebrisController } from './debris';
 import { createParticleSystem } from './particles';
+import { createSeaMaterial } from './shaders/sea';
+import { createSkyDome } from './shaders/sky';
+import { createDressedMaterial, GLB_MATERIAL_SPECS } from './shaders/surface';
 import { createWallMesh, type WallMeshController } from './wallMesh';
 
 export interface RenderStats {
@@ -57,6 +60,7 @@ export interface GameRenderer {
   ): RenderStats;
   projectWallCellToScreen(col: number, row: number): { x: number; y: number };
   getToolTipScreenPoint(): { x: number; y: number } | null;
+  getLastImpactToolTipScreenPoint(): { x: number; y: number } | null;
   dispose(): void;
 }
 
@@ -65,6 +69,7 @@ export interface RendererOptions {
   isMobile: boolean;
   initialWall: WallState;
   seed: number;
+  greyMode?: boolean;
 }
 
 function lerp(a: number, b: number, t: number): number {
@@ -85,19 +90,23 @@ function getWorldPosition(obj: THREE.Object3D): THREE.Vector3 {
   return out;
 }
 
-function createSledgehammerMesh(): THREE.Group {
+function createSledgehammerMesh(dressed: boolean, isMobile: boolean): THREE.Group {
   const group = new THREE.Group();
-  const handleMat = new THREE.MeshStandardMaterial({
-    color: 0x6f6f6f,
-    roughness: 0.85,
-  });
-  const headMat = new THREE.MeshStandardMaterial({
-    color: 0x52565a,
-    roughness: 0.5,
-    metalness: 0.35,
-  });
+  const handleMat = dressed
+    ? createDressedMaterial('sledge_wood', '#a9773f', 'wood', 0.55, 0.0, isMobile)
+    : new THREE.MeshStandardMaterial({ color: 0x6f6f6f, roughness: 0.85 });
+  const headMat = dressed
+    ? createDressedMaterial('sledge_steel', '#7d858c', 'steel', 0.36, 0.85, isMobile)
+    : new THREE.MeshStandardMaterial({ color: 0x52565a, roughness: 0.5, metalness: 0.35 });
+  const gloveMat = dressed
+    ? createDressedMaterial('sledge_glove', '#b58a45', 'leather', 0.78, 0.0, isMobile)
+    : handleMat;
+  const cuffMat = dressed
+    ? createDressedMaterial('sledge_cuff', '#2b3238', 'leather', 0.82, 0.0, isMobile)
+    : handleMat;
+
   const shaft = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.026, 0.028, 1.05, 8),
+    new THREE.CylinderGeometry(0.026, 0.028, 1.05, 10),
     handleMat
   );
   shaft.position.set(0, 0.25, 0);
@@ -105,7 +114,7 @@ function createSledgehammerMesh(): THREE.Group {
   group.add(shaft);
 
   const head = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.075, 0.075, 0.34, 8),
+    new THREE.CylinderGeometry(0.074, 0.074, 0.34, 8),
     headMat
   );
   head.rotation.z = Math.PI * 0.5;
@@ -115,29 +124,37 @@ function createSledgehammerMesh(): THREE.Group {
 
   const hand = new THREE.Mesh(
     new THREE.IcosahedronGeometry(0.072, 1),
-    handleMat
+    gloveMat
   );
   hand.scale.set(1.1, 0.9, 1.25);
   hand.position.set(0.02, -0.04, 0.02);
   group.add(hand);
 
+  const cuff = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.056, 0.062, 0.14, 10),
+    cuffMat
+  );
+  cuff.position.set(0.08, -0.18, 0.07);
+  cuff.rotation.set(0.35, 0, -0.35);
+  group.add(cuff);
+
   return group;
 }
 
-function createJackhammerMesh(): THREE.Group {
+function createJackhammerMesh(dressed: boolean, isMobile: boolean): THREE.Group {
   const group = new THREE.Group();
-  const bodyMat = new THREE.MeshStandardMaterial({
-    color: 0x5a5f64,
-    roughness: 0.45,
-    metalness: 0.4,
-  });
-  const gripMat = new THREE.MeshStandardMaterial({
-    color: 0x3b3e42,
-    roughness: 0.8,
-  });
+  const bodyMat = dressed
+    ? createDressedMaterial('jack_body', '#d19a38', 'metal', 0.42, 0.35, isMobile)
+    : new THREE.MeshStandardMaterial({ color: 0x5a5f64, roughness: 0.45, metalness: 0.4 });
+  const steelMat = dressed
+    ? createDressedMaterial('jack_steel', '#858d94', 'steel', 0.32, 0.88, isMobile)
+    : bodyMat;
+  const gripMat = dressed
+    ? createDressedMaterial('jack_grip', '#2b3036', 'leather', 0.82, 0.0, isMobile)
+    : new THREE.MeshStandardMaterial({ color: 0x3b3e42, roughness: 0.8 });
 
   const body = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.075, 0.062, 0.58, 10),
+    new THREE.CylinderGeometry(0.075, 0.062, 0.58, 12),
     bodyMat
   );
   body.position.set(0, 0.34, 0);
@@ -145,7 +162,7 @@ function createJackhammerMesh(): THREE.Group {
   group.add(body);
 
   const collar = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.05, 0.05, 0.14, 8),
+    new THREE.CylinderGeometry(0.05, 0.05, 0.14, 10),
     gripMat
   );
   collar.position.set(0, 0.0, 0);
@@ -153,7 +170,7 @@ function createJackhammerMesh(): THREE.Group {
 
   const chisel = new THREE.Mesh(
     new THREE.CylinderGeometry(0.02, 0.008, 0.36, 8),
-    bodyMat
+    steelMat
   );
   chisel.rotation.x = Math.PI * 0.5;
   chisel.position.set(0, 0.56, -0.2);
@@ -161,7 +178,7 @@ function createJackhammerMesh(): THREE.Group {
   group.add(chisel);
 
   const handles = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.018, 0.018, 0.38, 8),
+    new THREE.CylinderGeometry(0.018, 0.018, 0.38, 10),
     gripMat
   );
   handles.rotation.z = Math.PI * 0.5;
@@ -171,53 +188,109 @@ function createJackhammerMesh(): THREE.Group {
   return group;
 }
 
-function createTeaGlassMesh(): THREE.Group {
+function createTeaGlassMesh(dressed: boolean): THREE.Group {
   const group = new THREE.Group();
   const saucerMat = new THREE.MeshStandardMaterial({
-    color: 0xd8dce0,
-    roughness: 0.35,
+    color: dressed ? 0xf5f2eb : 0xd8dce0,
+    roughness: dressed ? 0.22 : 0.35,
   });
-  const glassMat = new THREE.MeshStandardMaterial({
-    color: 0x8f4024,
-    roughness: 0.2,
-    metalness: 0.1,
+  const teaMat = new THREE.MeshStandardMaterial({
+    color: dressed ? 0x9b2210 : 0x8f4024,
+    roughness: dressed ? 0.14 : 0.2,
+    metalness: 0.05,
     transparent: true,
-    opacity: 0.88,
+    opacity: dressed ? 0.92 : 0.88,
   });
   const rimMat = new THREE.MeshStandardMaterial({
-    color: 0xf1f5f9,
-    roughness: 0.15,
+    color: 0xf4f7fa,
+    roughness: 0.08,
+    metalness: 0.1,
     transparent: true,
-    opacity: 0.65,
+    opacity: dressed ? 0.42 : 0.65,
   });
 
   const saucer = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.11, 0.075, 0.02, 16),
+    new THREE.CylinderGeometry(0.11, 0.072, 0.018, 22),
     saucerMat
   );
   group.add(saucer);
 
+  if (dressed) {
+    const crimsonRim = new THREE.Mesh(
+      new THREE.TorusGeometry(0.098, 0.0045, 8, 28),
+      new THREE.MeshStandardMaterial({ color: 0xb8262c, roughness: 0.25 })
+    );
+    crimsonRim.rotation.x = Math.PI * 0.5;
+    crimsonRim.position.y = 0.009;
+    group.add(crimsonRim);
+
+    const spoonMat = new THREE.MeshStandardMaterial({
+      color: 0xd9dde2,
+      roughness: 0.18,
+      metalness: 0.92,
+    });
+    const spoon = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.0035, 0.0025, 0.11, 6),
+      spoonMat
+    );
+    spoon.rotation.z = Math.PI * 0.5;
+    spoon.rotation.y = 0.38;
+    spoon.position.set(0.06, 0.014, 0.042);
+    group.add(spoon);
+  }
+
+  // Classic thin-waisted Turkish tulip glass (ince belli).
   const teaLower = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.036, 0.045, 0.075, 14),
-    glassMat
+    new THREE.CylinderGeometry(0.032, 0.046, 0.078, 18),
+    teaMat
   );
   teaLower.position.y = 0.048;
   group.add(teaLower);
 
   const glassUpper = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.048, 0.036, 0.055, 14),
+    new THREE.CylinderGeometry(0.046, 0.032, 0.056, 18),
     rimMat
   );
-  glassUpper.position.y = 0.112;
+  glassUpper.position.y = 0.114;
   group.add(glassUpper);
 
   return group;
 }
 
+function resolveNamedAncestor(
+  node: THREE.Object3D,
+  knownNames: ReadonlySet<string>
+): string {
+  let curr: THREE.Object3D | null = node;
+  while (curr) {
+    if (knownNames.has(curr.name)) {
+      return curr.name;
+    }
+    curr = curr.parent;
+  }
+  return node.name;
+}
+
+const KNOWN_SCENE_OBJECTS = new Set<string>([
+  'HOTEL_facade',
+  'HOTEL_balconies',
+  'BALCONY_wall',
+  'BALCONY_shutter',
+  'BALCONY_plant',
+  'BEACH_sand',
+  'BEACH_props',
+  'SEA_plane',
+  'ISLANDS_mesh',
+  'GULET_hull',
+  'BOATS_distant',
+  'HAMMER_model',
+]);
+
 export async function createSceneRenderer(
   options: RendererOptions
 ): Promise<GameRenderer> {
-  const { canvas, isMobile, initialWall, seed } = options;
+  const { canvas, isMobile, initialWall, seed, greyMode = false } = options;
+  const dressed = !greyMode;
 
   const renderer = new THREE.WebGLRenderer({
     canvas,
@@ -226,7 +299,7 @@ export async function createSceneRenderer(
   });
 
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.0;
+  renderer.toneMappingExposure = dressed ? 1.02 : 1.0;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
 
@@ -235,20 +308,30 @@ export async function createSceneRenderer(
     : PIXEL_RATIO_CAP.desktop;
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, pixelRatioCap));
 
-  const daySky = new THREE.Color('#cfd5db');
-  const eveningSky = new THREE.Color('#c79f84');
-  const daySunColor = new THREE.Color('#ffffff');
-  const eveningSunColor = new THREE.Color('#ffb574');
-  const dayHemiSky = new THREE.Color('#f2f4f7');
-  const eveningHemiSky = new THREE.Color('#e3b896');
+  const daySky = new THREE.Color(dressed ? '#a9c0cc' : '#cfd5db');
+  const eveningSky = new THREE.Color(dressed ? '#e2986b' : '#c79f84');
+  const daySunColor = new THREE.Color(dressed ? '#ffecd1' : '#ffffff');
+  const eveningSunColor = new THREE.Color(dressed ? '#ff9f5a' : '#ffb574');
+  const dayHemiSky = new THREE.Color(dressed ? '#c7dff2' : '#f2f4f7');
+  const eveningHemiSky = new THREE.Color(dressed ? '#e6a882' : '#e3b896');
+  const dayHemiGround = new THREE.Color(dressed ? '#8c7b64' : '#62676d');
+  const eveningHemiGround = new THREE.Color(dressed ? '#6e5244' : '#62676d');
 
   const scene = new THREE.Scene();
   scene.background = daySky.clone();
-  const fog = new THREE.FogExp2(daySky.getHex(), 0.00055);
+  const fog = new THREE.FogExp2(daySky.getHex(), dressed ? 0.00052 : 0.00055);
   scene.fog = fog;
 
+  const skyDome = dressed ? createSkyDome(isMobile) : null;
+  if (skyDome) {
+    scene.add(skyDome.mesh);
+  }
+  const seaShader = dressed ? createSeaMaterial(isMobile) : null;
+  const materialCache = new Map<string, THREE.Material>();
+
   const gltfLoader = new GLTFLoader();
-  const gltf = await gltfLoader.loadAsync('./assets/blockout.glb');
+  const gltfPath = dressed ? './assets/scene.glb' : './assets/blockout.glb';
+  const gltf = await gltfLoader.loadAsync(gltfPath);
   const root = gltf.scene;
   scene.add(root);
   root.updateMatrixWorld(true);
@@ -286,36 +369,95 @@ export async function createSceneRenderer(
   };
 
   const foregroundOccluders: THREE.Object3D[] = [];
+  for (const name of ['BALCONY_wall', 'BALCONY_shutter', 'BALCONY_plant']) {
+    const obj = root.getObjectByName(name);
+    if (obj) {
+      foregroundOccluders.push(obj);
+    }
+  }
+
   root.traverse((node) => {
     if (!(node instanceof THREE.Mesh)) {
       return;
     }
-    if (
-      node.name === 'BALCONY_wall' ||
-      node.name === 'BALCONY_shutter' ||
-      node.name === 'BALCONY_plant'
-    ) {
-      foregroundOccluders.push(node);
-    }
-    const shade = GREY_SHADE_BY_NAME[node.name] ?? '#9e9e9e';
-    const mat = new THREE.MeshStandardMaterial({
-      color: shade,
-      roughness: node.name === 'SEA_plane' ? 0.52 : 0.88,
-      metalness: node.name === 'HAMMER_model' ? 0.2 : 0.0,
-      side:
-        node.name === 'GULET_hull' ||
-        node.name === 'BOATS_distant' ||
-        node.name === 'SEA_plane'
-          ? THREE.DoubleSide
-          : THREE.FrontSide,
-    });
-    node.material = mat;
+    const logicalName = resolveNamedAncestor(node, KNOWN_SCENE_OBJECTS);
     const isFarTerrain =
-      node.name === 'SEA_plane' ||
-      node.name === 'ISLANDS_mesh' ||
-      node.name === 'BOATS_distant';
-    node.castShadow = !isFarTerrain;
-    node.receiveShadow = node.name !== 'BOATS_distant';
+      logicalName === 'SEA_plane' ||
+      logicalName === 'ISLANDS_mesh' ||
+      logicalName === 'BOATS_distant';
+
+    if (dressed) {
+      const origMat = Array.isArray(node.material)
+        ? node.material[0]
+        : node.material;
+      const matName = origMat?.name || '';
+
+      if (logicalName === 'SEA_plane' && seaShader) {
+        node.material = seaShader.material;
+      } else {
+        const hasVCol = Boolean(node.geometry.attributes.color);
+        const cacheKey = `${matName}:${hasVCol ? 'vc' : 'nc'}`;
+        let cached = materialCache.get(cacheKey);
+        if (!cached) {
+          const spec = GLB_MATERIAL_SPECS[matName];
+          const baseColor = hasVCol
+            ? new THREE.Color(0xffffff)
+            : origMat instanceof THREE.MeshStandardMaterial
+              ? origMat.color.clone()
+              : new THREE.Color(spec?.defaultHex ?? '#b8b2a8');
+          if (spec) {
+            cached = createDressedMaterial(
+              matName,
+              baseColor,
+              spec.kind,
+              spec.rough,
+              spec.metal,
+              isMobile,
+              Boolean(
+                spec.doubleSide ||
+                  logicalName === 'BOATS_distant' ||
+                  logicalName === 'GULET_hull'
+              ),
+              hasVCol
+            );
+          } else {
+            cached = new THREE.MeshStandardMaterial({
+              name: matName || logicalName,
+              color: baseColor,
+              roughness: 0.85,
+              metalness: 0.0,
+              vertexColors: hasVCol,
+            });
+          }
+          materialCache.set(cacheKey, cached);
+        }
+        node.material = cached;
+      }
+
+      const isGlass = matName === 'glass';
+      node.castShadow = !isFarTerrain && !isGlass;
+      node.receiveShadow =
+        logicalName !== 'BOATS_distant' && logicalName !== 'SEA_plane';
+      if (origMat && origMat !== node.material) {
+        origMat.dispose();
+      }
+    } else {
+      const shade = GREY_SHADE_BY_NAME[logicalName] ?? '#9e9e9e';
+      const mat = new THREE.MeshStandardMaterial({
+        color: shade,
+        roughness: logicalName === 'SEA_plane' ? 0.52 : 0.88,
+        metalness: logicalName === 'HAMMER_model' ? 0.2 : 0.0,
+        side:
+          logicalName === 'GULET_hull' ||
+          logicalName === 'BOATS_distant' ||
+          logicalName === 'SEA_plane'
+            ? THREE.DoubleSide
+            : THREE.FrontSide,
+      });
+      node.material = mat;
+      node.castShadow = !isFarTerrain;
+      node.receiveShadow = logicalName !== 'BOATS_distant';
+    }
   });
 
   const camera = new THREE.PerspectiveCamera(
@@ -344,9 +486,9 @@ export async function createSceneRenderer(
   hammerModel.rotation.set(0, 0, 0);
   hammerModel.scale.set(1, 1, 1);
 
-  const sledgeModel = createSledgehammerMesh();
+  const sledgeModel = createSledgehammerMesh(dressed, isMobile);
   sledgeModel.visible = false;
-  const jackModel = createJackhammerMesh();
+  const jackModel = createJackhammerMesh(dressed, isMobile);
   jackModel.visible = false;
 
   hammerRig.add(hammerModel);
@@ -355,7 +497,7 @@ export async function createSceneRenderer(
   camera.add(hammerRig);
 
   // Evening Turkish tea glass perched on the balcony foreground corner (hidden until 100%).
-  const teaGlass = createTeaGlassMesh();
+  const teaGlass = createTeaGlassMesh(dressed);
   teaGlass.position.set(0.68, -0.46, -1.35);
   teaGlass.rotation.set(0.08, -0.25, 0);
   teaGlass.visible = false;
@@ -363,7 +505,7 @@ export async function createSceneRenderer(
 
   const guletObj = requireObject(root, 'GULET_hull');
 
-  const sun = new THREE.DirectionalLight(daySunColor.getHex(), 2.0);
+  const sun = new THREE.DirectionalLight(daySunColor.getHex(), dressed ? 2.25 : 2.0);
   sun.position.set(-28, 22, 22);
   sun.castShadow = true;
   const shadowSize = isMobile ? 512 : 1024;
@@ -374,10 +516,21 @@ export async function createSceneRenderer(
   sun.shadow.camera.right = 22;
   sun.shadow.camera.top = 18;
   sun.shadow.camera.bottom = -16;
-  sun.shadow.bias = -0.0008;
+  sun.shadow.bias = -0.0006;
+  sun.shadow.normalBias = dressed ? 0.03 : 0.0;
   scene.add(sun);
 
-  const hemi = new THREE.HemisphereLight(dayHemiSky.getHex(), 0x62676d, 0.85);
+  const bounce = new THREE.DirectionalLight(0xe8c9a0, dressed ? 0.32 : 0.0);
+  bounce.position.set(12, -10, 18);
+  if (dressed) {
+    scene.add(bounce);
+  }
+
+  const hemi = new THREE.HemisphereLight(
+    dayHemiSky.getHex(),
+    dayHemiGround.getHex(),
+    dressed ? 0.72 : 0.85
+  );
   scene.add(hemi);
 
   const wallBounds = {
@@ -392,19 +545,23 @@ export async function createSceneRenderer(
       Math.max(wallOrigin.z, wallExtent.z)
     ),
   };
-  const wallMesh: WallMeshController = createWallMesh(wallBounds, initialWall);
+  const wallMesh: WallMeshController = createWallMesh(wallBounds, initialWall, {
+    dressed,
+    isMobile,
+  });
   scene.add(wallMesh.group);
 
   const cracks = createCrackDecals(isMobile);
   scene.add(cracks.mesh);
 
-  const particles = createParticleSystem(isMobile);
+  const particles = createParticleSystem(isMobile, dressed);
   scene.add(particles.group);
 
   const debris: DebrisController = await createDebrisPool(
     isMobile,
     debrisFloorPos,
-    seed + 99
+    seed + 99,
+    dressed
   );
   scene.add(debris.group);
 
@@ -451,6 +608,13 @@ export async function createSceneRenderer(
   let reduceShake = false;
   let eveningMode = false;
   let eveningBlend = 0;
+  let guletEveningOffset = 0;
+  let lastGuletSimPhase = 0;
+  let visualStrikeFrames = 0;
+  let lastStrikeCol = 0;
+  let lastStrikeRow = 0;
+  let lastStrikeTool: ToolId = 'hammer';
+  let lastImpactTip: { x: number; y: number } | null = null;
   let shakeMag = 0;
   let shakeVelX = 0;
   let shakeVelY = 0;
@@ -483,14 +647,21 @@ export async function createSceneRenderer(
       hammerRig.visible = false;
       aimMarker.visible = false;
       weakMarker.visible = false;
+      visualStrikeFrames = 0;
+      // Gently center the gulet in the golden evening view if it was tucked behind a wing.
+      if (lastGuletSimPhase < 0.25 || lastGuletSimPhase > 0.65) {
+        guletEveningOffset = (0.45 - lastGuletSimPhase + 1) % 1;
+      }
     } else {
       hammerRig.visible = true;
       eveningBlend = 0;
+      guletEveningOffset = 0;
       (scene.background as THREE.Color).copy(daySky);
       fog.color.copy(daySky);
       sun.color.copy(daySunColor);
       sun.position.set(-28, 22, 22);
       hemi.color.copy(dayHemiSky);
+      hemi.groundColor.copy(dayHemiGround);
     }
   }
 
@@ -552,7 +723,7 @@ export async function createSceneRenderer(
 
     const wallDist = camera.position.distanceTo(hit.worldPoint);
     if (foregroundOccluders.length > 0) {
-      const occluderHits = raycaster.intersectObjects(foregroundOccluders, false);
+      const occluderHits = raycaster.intersectObjects(foregroundOccluders, true);
       if (occluderHits.length > 0 && occluderHits[0]!.distance < wallDist - 0.05) {
         return null;
       }
@@ -604,6 +775,10 @@ export async function createSceneRenderer(
           ev.toolId === 'sledgehammer' ? 1.5 : ev.isWeakSpot ? 1.3 : 1.0
         );
         triggerCameraKick(ev.cameraKick);
+        visualStrikeFrames = 2;
+        lastStrikeCol = ev.col;
+        lastStrikeRow = ev.row;
+        lastStrikeTool = ev.toolId;
       } else if (ev.type === 'chunk_collapsed') {
         triggerCameraKick(Math.min(0.16, 0.04 + ev.count * 0.008));
         if (ev.cells.length > 0) {
@@ -674,6 +849,8 @@ export async function createSceneRenderer(
     setEveningMode(false);
     setActiveTool('hammer');
     syncWall(wall);
+    visualStrikeFrames = 0;
+    lastImpactTip = null;
     shakeMag = 0;
     shakeVelX = 0;
     shakeVelY = 0;
@@ -694,7 +871,7 @@ export async function createSceneRenderer(
     }
 
     if (eveningMode && eveningBlend < 1) {
-      eveningBlend = Math.min(1, eveningBlend + dt / 2.4);
+      eveningBlend = Math.min(1, eveningBlend + dt / 2.2);
       const bg = scene.background as THREE.Color;
       bg.lerpColors(daySky, eveningSky, eveningBlend);
       fog.color.copy(bg);
@@ -705,6 +882,8 @@ export async function createSceneRenderer(
         lerp(22, 16, eveningBlend)
       );
       hemi.color.lerpColors(dayHemiSky, eveningHemiSky, eveningBlend);
+      hemi.groundColor.lerpColors(dayHemiGround, eveningHemiGround, eveningBlend);
+      bounce.intensity = dressed ? lerp(0.32, 0.5, eveningBlend) : 0;
     }
   }
 
@@ -805,19 +984,23 @@ export async function createSceneRenderer(
     const activeTool = curr.swingTool;
     const isJack = activeTool === 'jackhammer';
 
-    if (curr.impactFreezeTicks > 0 && !eveningMode) {
-      computeToolStrikePose(
-        curr.swingTargetCol,
-        curr.swingTargetRow,
-        activeTool
-      );
-      const jitter = isJack ? 0.03 : 0.014;
+    if ((curr.impactFreezeTicks > 0 || visualStrikeFrames > 0) && !eveningMode) {
+      const strikeCol =
+        curr.impactFreezeTicks > 0 ? curr.swingTargetCol : lastStrikeCol;
+      const strikeRow =
+        curr.impactFreezeTicks > 0 ? curr.swingTargetRow : lastStrikeRow;
+      const strikeTool =
+        curr.impactFreezeTicks > 0 ? activeTool : lastStrikeTool;
+      const strikeIsJack = strikeTool === 'jackhammer';
+      computeToolStrikePose(strikeCol, strikeRow, strikeTool);
+      const jitter = strikeIsJack ? 0.03 : 0.014;
       hammerRig.quaternion.copy(strikeQuat);
       hammerRig.position.set(
         strikeRigPos.x + (Math.random() * 2 - 1) * jitter,
         strikeRigPos.y + (Math.random() * 2 - 1) * jitter,
         strikeRigPos.z
       );
+      lastImpactTip = getToolTipScreenPoint();
     } else if (curr.swingPhase === 'windup') {
       computeToolStrikePose(
         curr.swingTargetCol,
@@ -875,17 +1058,29 @@ export async function createSceneRenderer(
 
     // One-way bow-first gulet sail.
     const wrapped = curr.guletPhase < prev.guletPhase;
-    const guletPhase = wrapped
+    const rawGuletPhase = wrapped
       ? curr.guletPhase
       : lerp(prev.guletPhase, curr.guletPhase, t);
+    lastGuletSimPhase = rawGuletPhase;
+    const guletPhase = (rawGuletPhase + guletEveningOffset) % 1;
     guletPos.lerpVectors(guletStart, guletEnd, guletPhase);
     guletPos.y += Math.sin(elapsed * GULET_DRIFT.bobSpeed) * GULET_DRIFT.bobAmplitude;
     guletObj.position.copy(guletPos);
+
+    if (skyDome) {
+      skyDome.update(camera.position, elapsed, eveningBlend);
+    }
+    if (seaShader) {
+      seaShader.update(elapsed, eveningBlend, fog.color);
+    }
 
     debris.renderInterpolated(t);
     particles.render();
 
     renderer.render(scene, camera);
+    if (visualStrikeFrames > 0) {
+      visualStrikeFrames -= 1;
+    }
 
     return {
       triangles: renderer.info.render.triangles,
@@ -936,6 +1131,12 @@ export async function createSceneRenderer(
     cracks.dispose();
     particles.dispose();
     debris.dispose();
+    skyDome?.dispose();
+    seaShader?.dispose();
+    for (const mat of materialCache.values()) {
+      mat.dispose();
+    }
+    materialCache.clear();
     aimGeo.dispose();
     aimMat.dispose();
     weakGeo.dispose();
@@ -943,10 +1144,12 @@ export async function createSceneRenderer(
     root.traverse((node) => {
       if (node instanceof THREE.Mesh) {
         node.geometry.dispose();
-        if (Array.isArray(node.material)) {
-          for (const m of node.material) m.dispose();
-        } else {
-          node.material.dispose();
+        if (!dressed) {
+          if (Array.isArray(node.material)) {
+            for (const m of node.material) m.dispose();
+          } else {
+            node.material.dispose();
+          }
         }
       }
     });
@@ -971,6 +1174,8 @@ export async function createSceneRenderer(
     render,
     projectWallCellToScreen,
     getToolTipScreenPoint,
+    getLastImpactToolTipScreenPoint: () =>
+      lastImpactTip ? { x: lastImpactTip.x, y: lastImpactTip.y } : null,
     dispose,
   };
 }
