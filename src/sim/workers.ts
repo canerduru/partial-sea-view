@@ -1,6 +1,6 @@
 /**
- * Pure TypeScript worker inspection, patrol, brick-by-brick night patching,
- * and strike state for M7 (?workers=1).
+ * Pure TypeScript 5-worker multi-floor inspection, patrol, brick-by-brick
+ * night patching, and strike state for M7 (?workers=1).
  * Zero three.js, zero DOM dependencies, deterministic.
  */
 
@@ -10,9 +10,17 @@ import type { PlannedPatchCell, WallState } from './wall';
 
 export type DayNightPhase = 'day' | 'night_patch';
 export type WorkerActivity = 'walk' | 'inspect' | 'patch';
+export type WorkerRole =
+  | 'mason'
+  | 'foreman'
+  | 'carrier'
+  | 'scaffold_mason'
+  | 'inspector';
 
 export interface WorkerActor {
   id: number;
+  role: WorkerRole;
+  floor: 0 | 1;
   col: number;
   row: number;
   dir: -1 | 1;
@@ -44,6 +52,10 @@ export interface WorkersState {
   patchAccumulator: number;
   nightPatchInterval: number;
   laidThisNight: number;
+}
+
+export function getHomeRow(floor: 0 | 1): number {
+  return floor === 1 ? WORKERS.upperPatrolRow : WORKERS.patrolRow;
 }
 
 export function createWorkersState(enabled: boolean): WorkersState {
@@ -91,27 +103,37 @@ function clampCol(col: number): number {
 }
 
 function lerpAngle(a: number, b: number, t: number): number {
-  let diff = ((b - a + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+  const diff = ((b - a + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
   return a + diff * Math.min(1, Math.max(0, t));
 }
 
 function pickDamageInspectCol(
   wall: WallState,
   workerId: number,
+  floor: 0 | 1,
   rng?: SeededRng
 ): number {
-  const damaged = wall.cells.filter((c) => c.stage !== 'intact');
-  if (damaged.length === 0) {
-    return workerId === 1 ? 12 : 22;
+  const defaults = [8, 15, 23, 11, 21];
+  const fallback = defaults[(workerId - 1) % defaults.length] ?? 15;
+  const preferred = wall.cells.filter(
+    (c) =>
+      c.stage !== 'intact' && (floor === 1 ? c.row >= 7 : c.row <= 10)
+  );
+  const pool =
+    preferred.length > 0
+      ? preferred
+      : wall.cells.filter((c) => c.stage !== 'intact');
+  if (pool.length === 0) {
+    return clampCol(fallback);
   }
   const idx = rng
-    ? Math.floor(rng.next() * damaged.length)
-    : (damaged.length * workerId) % damaged.length;
-  return clampCol(damaged[idx]!.col);
+    ? Math.floor(rng.next() * pool.length)
+    : (pool.length * workerId + workerId * 3) % pool.length;
+  return clampCol(pool[idx]!.col);
 }
 
 /**
- * Ensures at least one worker exists and returns newly spawned worker IDs.
+ * Progressively spawns up to 5 multi-floor crew members and returns newly spawned IDs.
  */
 export function ensureWorkersSpawned(
   state: WorkersState,
@@ -121,51 +143,55 @@ export function ensureWorkersSpawned(
   const spawned: number[] = [];
   if (!state.enabled) return spawned;
 
-  const shouldSpawnFirst =
-    forceOne || wall.brokenCells >= WORKERS.spawnMinBrokenCells;
-  if (shouldSpawnFirst && state.workers.length === 0) {
-    const targetCol = pickDamageInspectCol(wall, 1);
-    const startCol = Math.max(WORKERS.patrolMinCol, Math.min(WORKERS.patrolMaxCol, targetCol - 4));
-    state.workers.push({
-      id: 1,
-      col: startCol,
-      row: WORKERS.patrolRow,
-      dir: targetCol >= startCol ? 1 : -1,
-      speedCols: WORKERS.patrolSpeedColsPerSec,
-      bobPhase: 0,
-      tonkTimer: 0,
-      activity: 'walk',
-      targetCol,
-      targetRow: WORKERS.patrolRow,
-      activityTimer: 0,
-      facingAngle: targetCol >= startCol ? Math.PI * 0.5 : -Math.PI * 0.5,
-      trowelPhase: 0,
-    });
-    spawned.push(1);
-  }
+  const existingIds = new Set(state.workers.map((w) => w.id));
+  const startPositions = [
+    WORKERS.patrolMinCol + 1,
+    WORKERS.patrolMaxCol - 1,
+    WORKERS.patrolMinCol + 3,
+    WORKERS.patrolMaxCol - 3,
+    WORKERS.patrolMinCol + 5,
+  ];
 
-  if (
-    wall.seaViewPercent >= WORKERS.spawnMinViewPercent &&
-    wall.seaViewPercent < 100 &&
-    state.workers.length < WORKERS.maxActiveWorkers
-  ) {
-    const targetCol = pickDamageInspectCol(wall, 2);
+  for (let i = 0; i < WORKERS.spawnRoster.length; i += 1) {
+    if (state.workers.length >= WORKERS.maxActiveWorkers) break;
+    const spec = WORKERS.spawnRoster[i]!;
+    if (existingIds.has(spec.id)) continue;
+
+    const unlocked =
+      (forceOne && spec.id === 1 && state.workers.length === 0) ||
+      (wall.seaViewPercent < 100 &&
+        ((spec.minBroken > 0 && wall.brokenCells >= spec.minBroken) ||
+          (spec.minViewPct > 0 && wall.seaViewPercent >= spec.minViewPct)));
+
+    if (!unlocked) continue;
+
+    const targetCol = pickDamageInspectCol(wall, spec.id, spec.floor);
+    const homeRow = getHomeRow(spec.floor);
+    const startCol =
+      spec.id === 1
+        ? clampCol(targetCol - 4)
+        : startPositions[i] ?? spec.defaultCol;
+    const dir: -1 | 1 = targetCol >= startCol ? 1 : -1;
+
     state.workers.push({
-      id: 2,
-      col: WORKERS.patrolMaxCol - 1,
-      row: WORKERS.patrolRow,
-      dir: -1,
-      speedCols: WORKERS.patrolSpeedColsPerSec * 1.12,
-      bobPhase: 1.9,
+      id: spec.id,
+      role: spec.role,
+      floor: spec.floor,
+      col: startCol,
+      row: homeRow,
+      dir,
+      speedCols: WORKERS.patrolSpeedColsPerSec * spec.speedMult,
+      bobPhase: i * 1.37,
       tonkTimer: 0,
       activity: 'walk',
       targetCol,
-      targetRow: WORKERS.patrolRow,
+      targetRow: homeRow,
       activityTimer: 0,
-      facingAngle: -Math.PI * 0.5,
-      trowelPhase: 0.7,
+      facingAngle: dir > 0 ? Math.PI * 0.5 : -Math.PI * 0.5,
+      trowelPhase: i * 0.8,
     });
-    spawned.push(2);
+    existingIds.add(spec.id);
+    spawned.push(spec.id);
   }
 
   return spawned;
@@ -196,7 +222,8 @@ export function stepWorkersPatrol(
       continue;
     }
 
-    w.row += (WORKERS.patrolRow - w.row) * Math.min(1, dt * 6);
+    const homeRow = getHomeRow(w.floor);
+    w.row += (homeRow - w.row) * Math.min(1, dt * 6);
 
     if (w.activity === 'inspect') {
       w.activityTimer -= dt;
@@ -205,7 +232,7 @@ export function stepWorkersPatrol(
       w.trowelPhase += dt * 3.2;
       if (w.activityTimer <= 0) {
         w.activity = 'walk';
-        w.targetCol = pickDamageInspectCol(wall, w.id, rng);
+        w.targetCol = pickDamageInspectCol(wall, w.id, w.floor, rng);
         if (Math.abs(w.targetCol - w.col) < 2.2) {
           w.targetCol = clampCol(w.col + (w.dir > 0 ? 5 : -5));
         }
@@ -218,12 +245,26 @@ export function stepWorkersPatrol(
     if (Math.abs(dx) <= 0.35) {
       w.col = w.targetCol;
       w.activity = 'inspect';
-      w.activityTimer = WORKERS.inspectDurationSeconds * (0.85 + (rng ? rng.next() * 0.3 : 0.15));
+      w.activityTimer =
+        WORKERS.inspectDurationSeconds * (0.85 + (rng ? rng.next() * 0.3 : 0.15));
       continue;
     }
 
     w.dir = dx >= 0 ? 1 : -1;
-    w.col = clampCol(w.col + w.dir * w.speedCols * dt);
+    let nextCol = w.col + w.dir * w.speedCols * dt;
+
+    // Gentle same-floor lateral spacing so crew members don't overlap.
+    const minSep = 2.4;
+    for (const other of state.workers) {
+      if (other.id === w.id || other.floor !== w.floor) continue;
+      const gap = nextCol - other.col;
+      if (Math.abs(gap) < minSep) {
+        const pushDir = gap >= 0 ? 1 : -1;
+        nextCol += pushDir * (minSep - Math.abs(gap)) * 0.12;
+      }
+    }
+
+    w.col = clampCol(nextCol);
     w.bobPhase += dt * 8.4;
     const walkYaw = w.dir > 0 ? Math.PI * 0.5 : -Math.PI * 0.5;
     w.facingAngle = lerpAngle(w.facingAngle, walkYaw, dt * 10);
@@ -238,9 +279,8 @@ export interface ReadyPatch {
 }
 
 /**
- * Advances night brick-laying choreography: moves worker(s) directly to each
- * upcoming brick (raising onto scaffold when row >= 3.5) and emits bricks one
- * by one at nightPatchInterval.
+ * Advances night brick-laying choreography: distributes pending patches across
+ * all active workers round-robin and lays bricks one by one at nightPatchInterval.
  */
 export function stepWorkersNightPatch(
   state: WorkersState,
@@ -256,7 +296,10 @@ export function stepWorkersNightPatch(
 
   for (let i = 0; i < state.workers.length; i += 1) {
     const w = state.workers[i]!;
-    const target = state.pendingPatches[Math.min(i, state.pendingPatches.length - 1)];
+    const target =
+      state.pendingPatches.length > 0
+        ? state.pendingPatches[i % state.pendingPatches.length]
+        : undefined;
     if (target) {
       w.targetCol = target.col;
       w.targetRow = Math.max(WORKERS.patrolRow, target.row);
@@ -281,7 +324,11 @@ export function stepWorkersNightPatch(
     ) {
       state.patchAccumulator -= state.nightPatchInterval;
       const brick = state.pendingPatches.shift()!;
-      const workerId = state.workers[0]?.id ?? 1;
+      const idx =
+        state.workers.length > 0
+          ? (state.laidThisNight + ready.length) % state.workers.length
+          : 0;
+      const workerId = state.workers[idx]?.id ?? 1;
       ready.push({ brick, workerId });
     }
   }

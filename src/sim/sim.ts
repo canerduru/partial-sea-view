@@ -31,6 +31,7 @@ import {
   createWorkersState,
   ensureWorkersSpawned,
   findWorkerAtCell,
+  getHomeRow,
   stepWorkersNightPatch,
   stepWorkersPatrol,
   type WorkersState,
@@ -332,7 +333,7 @@ export function stepSim(sim: Sim, input: SimInput = EMPTY_INPUT): SimEvent[] {
         state.workers.confiscatedSeconds = 0;
         state.workers.openedThisDay = 0;
         for (const w of state.workers.workers) {
-          w.row = WORKERS.patrolRow;
+          w.row = getHomeRow(w.floor);
           w.activity = 'inspect';
           w.activityTimer = 1.6;
         }

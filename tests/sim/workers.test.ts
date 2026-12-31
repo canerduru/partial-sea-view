@@ -234,6 +234,89 @@ describe('workers mode (M7 ?workers=1)', () => {
     expect(sim.state.workers.workers[0]!.activity).toBe('walk');
   });
 
+  it('progressively spawns all 5 multi-floor worker roles and distributes night bricks', () => {
+    const sim = createSim(19, { workersEnabled: true });
+    expect(sim.state.workers.workers.length).toBe(0);
+
+    // Worker 1 (mason, floor 0) after 1st broken brick.
+    sim.state.wall.brokenCells = 1;
+    stepSim(sim);
+    expect(sim.state.workers.workers.map((w) => w.role)).toEqual(['mason']);
+    expect(sim.state.workers.workers[0]!.floor).toBe(0);
+
+    // Worker 2 (foreman, floor 0) at 6 broken bricks.
+    sim.state.wall.brokenCells = 6;
+    stepSim(sim);
+    expect(sim.state.workers.workers.map((w) => w.role)).toEqual([
+      'mason',
+      'foreman',
+    ]);
+
+    // Worker 3 (carrier, floor 0) at 10% view.
+    sim.state.wall.seaViewPercent = 12;
+    stepSim(sim);
+    expect(sim.state.workers.workers.map((w) => w.role)).toEqual([
+      'mason',
+      'foreman',
+      'carrier',
+    ]);
+
+    // Worker 4 (scaffold_mason, floor 1) at 22% view.
+    sim.state.wall.seaViewPercent = 24;
+    stepSim(sim);
+    expect(sim.state.workers.workers.map((w) => w.role)).toEqual([
+      'mason',
+      'foreman',
+      'carrier',
+      'scaffold_mason',
+    ]);
+    expect(sim.state.workers.workers[3]!.floor).toBe(1);
+    expect(sim.state.workers.workers[3]!.row).toBeCloseTo(
+      WORKERS.upperPatrolRow,
+      1
+    );
+
+    // Worker 5 (inspector, floor 1) at 38% view.
+    sim.state.wall.seaViewPercent = 40;
+    stepSim(sim);
+    expect(sim.state.workers.workers.map((w) => w.role)).toEqual([
+      'mason',
+      'foreman',
+      'carrier',
+      'scaffold_mason',
+      'inspector',
+    ]);
+    expect(sim.state.workers.workers[4]!.floor).toBe(1);
+
+    // Open a wide bottom block and trigger night patch to verify multiple workers lay bricks.
+    for (let r = 0; r < 5; r += 1) {
+      for (let c = 8; c < 20; c += 1) {
+        const cell = sim.state.wall.cells[r * sim.state.wall.cols + c]!;
+        cell.hp = 0;
+        cell.stage = 'gone';
+      }
+    }
+    sim.state.workers.openedThisDay = 60;
+    sim.state.workers.dayElapsedSeconds = WORKERS.dayDurationSeconds;
+    const patchWorkerIds = new Set<number>();
+    const maxNightTicks = Math.ceil((WORKERS.maxNightSeconds + 1.0) / FIXED_DT);
+    for (let i = 0; i < maxNightTicks; i += 1) {
+      const evs = stepSim(sim);
+      for (const ev of evs) {
+        if (ev.type === 'brick_patched') patchWorkerIds.add(ev.workerId);
+      }
+      if (sim.state.workers.dayNumber === 2) break;
+    }
+    expect(sim.state.workers.dayNumber).toBe(2);
+    expect(patchWorkerIds.size).toBeGreaterThanOrEqual(3);
+    // Home floors restored after morning reset.
+    expect(sim.state.workers.workers[0]!.row).toBeCloseTo(WORKERS.patrolRow, 1);
+    expect(sim.state.workers.workers[3]!.row).toBeCloseTo(
+      WORKERS.upperPatrolRow,
+      1
+    );
+  });
+
   it('never counts falling chunk collapses as hitting a worker', () => {
     const sim = createSim(11, { workersEnabled: true });
     // Break a brick high above a spawned worker; zero worker_hit events must occur.
