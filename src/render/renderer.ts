@@ -17,11 +17,13 @@ import type { SimEvent, SimRenderSnapshot } from '../sim/sim';
 import { findHittableCell, type WallEvent, type WallState } from '../sim/wall';
 import { findWorkerAtCell, type WorkersState } from '../sim/workers';
 import { createCrackDecals } from './cracks';
+import { createCoastalLife } from './coastalLife';
 import { createDebrisPool, type DebrisController } from './debris';
 import { createParticleSystem } from './particles';
 import { createSeaMaterial } from './shaders/sea';
 import { createSkyDome } from './shaders/sky';
 import { createDressedMaterial, GLB_MATERIAL_SPECS } from './shaders/surface';
+import { createSiteProps } from './siteProps';
 import { createWallMesh, type WallMeshController } from './wallMesh';
 import { createWorkersMesh } from './workersMesh';
 
@@ -578,6 +580,17 @@ export async function createSceneRenderer(
 
   const particles = createParticleSystem(isMobile, dressed);
   scene.add(particles.group);
+
+  const siteProps = createSiteProps(
+    wallBounds.origin,
+    wallBounds.extent,
+    isMobile,
+    greyMode
+  );
+  scene.add(siteProps.group);
+
+  const coastalLife = createCoastalLife(greyMode);
+  scene.add(coastalLife.group);
 
   const debris: DebrisController = await createDebrisPool(
     isMobile,
@@ -1189,6 +1202,17 @@ export async function createSceneRenderer(
       }
     }
 
+    const isNightPatch =
+      !eveningMode &&
+      curr.workers.enabled &&
+      curr.workers.phase === 'night_patch';
+    siteProps.update(
+      elapsed,
+      isNightPatch,
+      curr.workers.enabled && curr.workers.workers.length > 0
+    );
+    coastalLife.update(elapsed);
+
     debris.renderInterpolated(t);
     particles.render();
 
@@ -1258,6 +1282,8 @@ export async function createSceneRenderer(
     wallMesh.dispose();
     cracks.dispose();
     particles.dispose();
+    siteProps.dispose();
+    coastalLife.dispose();
     debris.dispose();
     workersMesh?.dispose();
     skyDome?.dispose();
