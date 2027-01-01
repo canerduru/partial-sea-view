@@ -69,7 +69,6 @@ a:focus-visible {
 .hud-root.is-clip-mode .shop-drawer,
 .hud-root.is-clip-mode .settings-popover,
 .hud-root.is-clip-mode .quick-shop-bar,
-.hud-root.is-clip-mode .pan-btn,
 .hud-root.is-clip-mode .tap-hint,
 .hud-root.is-clip-mode .ending-card {
   display: none !important;
@@ -1010,47 +1009,6 @@ a:focus-visible {
   }
 }
 
-/* Portrait-only camera look buttons (hidden on desktop and landscape) */
-.pan-btn {
-  position: fixed;
-  top: 52%;
-  transform: translateY(-50%);
-  width: 42px;
-  height: 56px;
-  padding: 0;
-  border-radius: 12px;
-  border: 1.5px solid rgba(252, 247, 236, 0.35);
-  background: rgba(26, 38, 48, 0.45);
-  color: #fcf7ec;
-  font-size: 16px;
-  font-weight: 800;
-  line-height: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
-  pointer-events: auto;
-  touch-action: none;
-  user-select: none;
-  -webkit-user-select: none;
-  z-index: 4;
-}
-
-.pan-left {
-  left: max(8px, env(safe-area-inset-left));
-}
-
-.pan-right {
-  right: max(8px, env(safe-area-inset-right));
-}
-
-@media (min-aspect-ratio: 1/1) {
-  .pan-btn {
-    display: none !important;
-  }
-}
-
 /* Compact landscape phones (800x450, 800x284, etc.) */
 @media (max-height: 480px) {
   .hud-left-stack {
@@ -1089,7 +1047,7 @@ a:focus-visible {
 
   .hud-top-right {
     top: max(6px, env(safe-area-inset-top));
-    right: max(12px, env(safe-area-inset-right));
+    right: max(24px, env(safe-area-inset-right));
   }
 
   .icon-btn {
@@ -1114,7 +1072,7 @@ a:focus-visible {
 
   .perf-overlay {
     left: auto;
-    right: max(12px, env(safe-area-inset-right));
+    right: max(24px, env(safe-area-inset-right));
     bottom: max(62px, calc(env(safe-area-inset-bottom) + 56px));
     font-size: 10px;
     padding: 4px 7px;

@@ -33,7 +33,6 @@ export interface HudCallbacks {
   onChooseEnding: (choice: 'sell' | 'keep') => void;
   onRecordInterest: () => void;
   onReset: () => void;
-  onPanDir?: (dir: -1 | 0 | 1) => void;
 }
 
 export interface HudController {
@@ -262,23 +261,13 @@ export function createHud(
     }
   }
 
-  function syncPanVisibility(isPlaying = latestEconomy ? latestEconomy.endingPhase === 'playing' : true): void {
-    const hide = isLoading || !isPlaying || shopOpen;
-    panLeftBtn.classList.toggle('hidden', hide);
-    panRightBtn.classList.toggle('hidden', hide);
-  }
-
   function setShopOpen(open: boolean): void {
     shopOpen = open;
     shopDrawer.classList.toggle('hidden', !open);
     shopToggleBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
-    if (open) {
-      callbacks.onPanDir?.(0);
-      if (settingsOpen) {
-        setSettingsOpen(false);
-      }
+    if (open && settingsOpen) {
+      setSettingsOpen(false);
     }
-    syncPanVisibility();
   }
 
   settingsBtn.addEventListener('click', () => {
@@ -478,30 +467,6 @@ export function createHud(
   shopToggleBtn.append(shopToggleIcon, shopToggleLabel, shopDot);
   shopToggleBtn.addEventListener('click', () => setShopOpen(!shopOpen));
   quickShopBar.appendChild(shopToggleBtn);
-
-  // Portrait-only unobtrusive camera look buttons (hidden on desktop/landscape via CSS).
-  function createPanButton(dir: -1 | 1, cls: string, label: string, glyph: string): HTMLButtonElement {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = `pan-btn ${cls}`;
-    btn.setAttribute('aria-label', label);
-    btn.textContent = glyph;
-    const stop = (): void => {
-      callbacks.onPanDir?.(0);
-    };
-    btn.addEventListener('pointerdown', (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      callbacks.onPanDir?.(dir);
-    });
-    btn.addEventListener('pointerup', stop);
-    btn.addEventListener('pointercancel', stop);
-    btn.addEventListener('pointerleave', stop);
-    return btn;
-  }
-  const panLeftBtn = createPanButton(-1, 'pan-left', 'Look left', '◀');
-  const panRightBtn = createPanButton(1, 'pan-right', 'Look right', '▶');
-  root.append(panLeftBtn, panRightBtn);
 
   root.appendChild(quickShopBar);
 
@@ -787,7 +752,6 @@ export function createHud(
     leftStack.classList.toggle('hidden', loading);
     topRight.classList.toggle('hidden', loading);
     quickShopBar.classList.toggle('hidden', loading);
-    syncPanVisibility();
     introStack.classList.toggle('hidden', loading);
   }
 
@@ -930,7 +894,6 @@ export function createHud(
         isPlaying && affordableCount > 0
       );
       quickShopBar.classList.toggle('hidden', isLoading || !isPlaying);
-      syncPanVisibility(isPlaying);
     }
 
     const badgeMode =

@@ -18,8 +18,11 @@ export interface InputController {
 }
 
 export interface InputOptions {
-  onPanDelta?: (deltaNdcX: number) => void;
+  onPanDelta?: (deltaNdcX: number, deltaNdcY: number) => void;
 }
+
+const TOUCH_DRAG_THRESHOLD_PX = 12;
+const TOUCH_HOLD_MS = 150;
 
 export function createInputController(
   canvas: HTMLCanvasElement,
@@ -31,12 +34,33 @@ export function createInputController(
   let holding = false;
   let queuedTrigger = false;
   let activePointerId: number | null = null;
-  const activeTouches = new Map<number, { x: number; y: number }>();
+  let touchDownId: number | null = null;
+  let touchStartX = 0;
+  let touchStartY = 0;
+  let touchLastX = 0;
+  let touchLastY = 0;
+  let touchDragging = false;
+  let touchHoldFired = false;
+  let touchHoldTimer: number | null = null;
   let cachedRect = canvas.getBoundingClientRect();
 
   const refreshRect = (): void => {
     cachedRect = canvas.getBoundingClientRect();
   };
+
+  function clearTouchTimer(): void {
+    if (touchHoldTimer !== null) {
+      window.clearTimeout(touchHoldTimer);
+      touchHoldTimer = null;
+    }
+  }
+
+  function resetTouchState(): void {
+    clearTouchTimer();
+    touchDownId = null;
+    touchDragging = false;
+    touchHoldFired = false;
+  }
 
   function updateNdc(event: PointerEvent): void {
     if (cachedRect.width <= 0 || cachedRect.height <= 0) {
@@ -54,7 +78,7 @@ export function createInputController(
     holding = false;
     queuedTrigger = false;
     activePointerId = null;
-    activeTouches.clear();
+    resetTouchState();
   };
 
   const onVisibilityChange = (): void => {
@@ -64,23 +88,39 @@ export function createInputController(
   };
 
   const onPointerMove = (event: PointerEvent): void => {
-    if (event.pointerType === 'touch' && activeTouches.has(event.pointerId)) {
-      const prev = activeTouches.get(event.pointerId)!;
-      const dx = event.clientX - prev.x;
-      prev.x = event.clientX;
-      prev.y = event.clientY;
-      if (activeTouches.size >= 2) {
-        if (cachedRect.width <= 0) {
+    if (event.pointerType === 'touch' && event.pointerId === touchDownId) {
+      if (!touchHoldFired && !touchDragging) {
+        const dist = Math.hypot(
+          event.clientX - touchStartX,
+          event.clientY - touchStartY
+        );
+        if (dist > TOUCH_DRAG_THRESHOLD_PX) {
+          clearTouchTimer();
+          touchDragging = true;
+          holding = false;
+          queuedTrigger = false;
+        }
+      }
+      if (touchDragging) {
+        const dx = event.clientX - touchLastX;
+        const dy = event.clientY - touchLastY;
+        touchLastX = event.clientX;
+        touchLastY = event.clientY;
+        if (cachedRect.width <= 0 || cachedRect.height <= 0) {
           refreshRect();
         }
-        if (cachedRect.width > 0) {
-          const avgDx = dx / activeTouches.size;
-          options?.onPanDelta?.((avgDx / cachedRect.width) * 2);
+        if (cachedRect.width > 0 && cachedRect.height > 0) {
+          options?.onPanDelta?.(
+            (dx / cachedRect.width) * 2,
+            -(dy / cachedRect.height) * 2
+          );
         }
-        holding = false;
-        queuedTrigger = false;
         return;
       }
+      if (touchHoldFired) {
+        updateNdc(event);
+      }
+      return;
     }
     updateNdc(event);
   };
@@ -91,16 +131,29 @@ export function createInputController(
     }
     if (event.pointerType === 'touch') {
       event.preventDefault();
-      activeTouches.set(event.pointerId, {
-        x: event.clientX,
-        y: event.clientY,
-      });
-      if (activeTouches.size >= 2) {
-        holding = false;
-        queuedTrigger = false;
-        activePointerId = null;
-        return;
+      resetTouchState();
+      updateNdc(event);
+      touchDownId = event.pointerId;
+      touchStartX = event.clientX;
+      touchStartY = event.clientY;
+      touchLastX = event.clientX;
+      touchLastY = event.clientY;
+      activePointerId = event.pointerId;
+      holding = false;
+      touchHoldTimer = window.setTimeout(() => {
+        touchHoldTimer = null;
+        if (touchDownId === event.pointerId && !touchDragging) {
+          touchHoldFired = true;
+          holding = true;
+          queuedTrigger = true;
+        }
+      }, TOUCH_HOLD_MS);
+      try {
+        canvas.setPointerCapture(event.pointerId);
+      } catch {
+        // Ignore if pointer capture is unavailable (e.g. synthetic events).
       }
+      return;
     }
     updateNdc(event);
     activePointerId = event.pointerId;
@@ -115,7 +168,18 @@ export function createInputController(
 
   const releasePointer = (event: PointerEvent): void => {
     if (event.pointerType === 'touch') {
-      activeTouches.delete(event.pointerId);
+      if (event.pointerId === touchDownId) {
+        const isTap =
+          event.type === 'pointerup' && !touchDragging && !touchHoldFired;
+        if (isTap) {
+          updateNdc(event);
+          queuedTrigger = true;
+        }
+        resetTouchState();
+        holding = false;
+        activePointerId = null;
+      }
+      return;
     }
     if (activePointerId !== null && event.pointerId !== activePointerId) {
       return;

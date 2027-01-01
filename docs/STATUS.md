@@ -213,6 +213,17 @@ After tuning pass 2 (`CELL_HP 3/5/13/18`, `CELL_SCRAP 2/3/8/10`, costs `160/380/
     - `npx playwright test tests/e2e/m5-dressed.spec.ts tests/e2e/smoke.spec.ts`: `4/4` PASS (`1.1m`, `0` console errors, `[hammer-check] dist=2.8px`, desktop `102.9k/72`–`101.9k/81`, mobile `96.1k/72`).
     - Visually inspected: `test-results/m5-dressed-mobile.png` (`◀`/`▶` cleanly positioned at mid-left/mid-right, zero overlap with `.perf-overlay` or dock) and `test-results/m2-mobile.png` (hidden while shop drawer is open).
 
+- **1-finger touch drag camera look & landscape right-edge margin**:
+  - Real iPhone retest measured **`59 FPS` (`17.0 ms`)** in landscape (`808×284`, `101.4k tris / 77 draws`) and **`38 FPS` (`26.0 ms`)** in portrait (`414×730`).
+  - Replaced portrait `◀`/`▶` buttons (`src/ui/hud.ts`, `src/style.css`) with direct **1-finger touch drag** to look left/right/up/down (`src/input/index.ts`, `src/render/renderer.ts`, `src/sim/balance.ts`, `src/main.ts`): quick tap breaks instantly on `pointerup`, holding still `>= 150ms` auto-repeats/uses jackhammer, dragging `> 12px` pans smoothly in both portrait and landscape (`touchLookMinX/MaxX: -4.6..5.4`, `touchLookMinY/MaxY: -2.6..2.6`), resetting to center at 100% sunset or game reset.
+  - Widened right-side margin (`max(24px, env(safe-area-inset-right))`) on `.hud-top-right` and `.perf-overlay` under `@media (max-height: 480px)` so `⚙` and `DPR: 1.50` stop clipping on iOS landscape.
+  - **Verified**:
+    - `npm run typecheck`: PASS (`0` errors).
+    - `npm test`: PASS (`34/34` Vitest tests).
+    - `npm run build:web`: `AUDIT PASS [web]` (`critical_gz=2.40 MiB`).
+    - `npx playwright test tests/e2e/m5-dressed.spec.ts tests/e2e/smoke.spec.ts`: `4/4` PASS (`1.0m`, `0` console errors, `[hammer-check] dist=8.2px`, mobile `96.1k/72`).
+    - Visually inspected: `test-results/m5-dressed-mobile.png` (clean wall with zero pan button clutter).
+
 ## Next
 - Real-device `?perf` FPS check by Caner on Mac (`60 fps`) and phone (`30 fps`) at `http://127.0.0.1:5173/?perf`, plus A/B playtest of `http://127.0.0.1:5173/?workers=1&perf`.
 - Optional WebKit E2E check (`npm run test:e2e:webkit`) once WebKit browser binary is installed.
