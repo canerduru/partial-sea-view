@@ -178,6 +178,14 @@ a:focus-visible {
   color: #fcf7ec;
 }
 
+.for-sale-card.is-sold .for-sale-header {
+  background: var(--olive);
+}
+
+.for-sale-card.is-kept .for-sale-header {
+  background: var(--aegean-deep);
+}
+
 .for-sale-badge {
   font-size: 11px;
   font-weight: 900;

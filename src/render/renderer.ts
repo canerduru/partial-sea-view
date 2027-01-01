@@ -65,6 +65,7 @@ export interface GameRenderer {
   setActiveTool(toolId: ToolId): void;
   setReduceShake(enabled: boolean): void;
   setEveningMode(enabled: boolean): void;
+  setTeaGlassVisible(visible: boolean): void;
   setQualityLevel(level: QualityTier): void;
   setGuletPhaseForCapture(phase: number | null): void;
   applySimEvents(wall: WallState, events: SimEvent[]): void;
@@ -766,6 +767,10 @@ export async function createSceneRenderer(
     renderer.setSize(width, height, false);
   }
 
+  function setTeaGlassVisible(visible: boolean): void {
+    teaGlass.visible = visible && eveningMode;
+  }
+
   function setGuletPhaseForCapture(phase: number | null): void {
     guletCaptureOverride =
       phase === null ? null : Math.max(0, Math.min(1, phase));
@@ -1464,6 +1469,7 @@ export async function createSceneRenderer(
     setActiveTool,
     setReduceShake,
     setEveningMode,
+    setTeaGlassVisible,
     setQualityLevel,
     setGuletPhaseForCapture,
     applySimEvents,

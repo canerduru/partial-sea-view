@@ -11,6 +11,8 @@ export interface Translations {
   openingLine: string;
   seaViewLabel: string;
   forSaleBadge: string;
+  soldBadge: string;
+  keptBadge: string;
   scrapLabel: string;
   tapHint: string;
   tapHintTouch: string;
@@ -75,6 +77,8 @@ const EN: Translations = {
   openingLine: 'They built a hotel in front of your sea view.',
   seaViewLabel: 'Sea View',
   forSaleBadge: 'FOR SALE',
+  soldBadge: 'SOLD!',
+  keptBadge: 'NOT FOR SALE',
   scrapLabel: 'Scrap',
   tapHint: 'Click or hold on the wall',
   tapHintTouch: 'Tap or hold on the wall',
@@ -186,6 +190,8 @@ const TR: Translations = {
   openingLine: 'Deniz manzaranın önüne otel dikmişler.',
   seaViewLabel: 'Deniz Manzarası',
   forSaleBadge: 'SATILIK',
+  soldBadge: 'SATILDI!',
+  keptBadge: 'SATILIK DEĞİL',
   scrapLabel: 'Hurda',
   tapHint: 'Duvara tıkla veya basılı tut',
   tapHintTouch: 'Duvara dokun veya basılı tut',

@@ -112,6 +112,7 @@ export function createHud(
   let lastShowConsent: boolean | null = null;
   let lastIsPortal: boolean | null = null;
   let lastEndingPhase = '';
+  let lastBadgeMode = '';
   let lastEndingKey = '';
   let lastAffordableCount = -1;
   let lastQuickKey = '';
@@ -533,6 +534,7 @@ export function createHud(
     lastQuickKey = '';
     lastShopKey = '';
     lastEndingKey = '';
+    lastBadgeMode = '';
     lastWorkerKey = '';
     lastTier = null;
     lastMuted = null;
@@ -892,6 +894,32 @@ export function createHud(
         isPlaying && affordableCount > 0
       );
       quickShopBar.classList.toggle('hidden', isLoading || !isPlaying);
+    }
+
+    const badgeMode =
+      economy.endingPhase === 'sold'
+        ? 'sold'
+        : economy.endingPhase === 'kept'
+          ? 'kept'
+          : 'sale';
+    if (badgeMode !== lastBadgeMode) {
+      const prevBadgeMode = lastBadgeMode;
+      lastBadgeMode = badgeMode;
+      saleCard.classList.remove('is-sold', 'is-kept');
+      if (badgeMode === 'sold') {
+        saleBadge.textContent = text.soldBadge;
+        saleCard.classList.add('is-sold');
+      } else if (badgeMode === 'kept') {
+        saleBadge.textContent = text.keptBadge;
+        saleCard.classList.add('is-kept');
+      } else {
+        saleBadge.textContent = text.forSaleBadge;
+      }
+      if (prevBadgeMode === 'sale' && badgeMode !== 'sale') {
+        saleCard.classList.remove('tier-bump');
+        void saleCard.offsetWidth;
+        saleCard.classList.add('tier-bump');
+      }
     }
 
     updateShopRows(economy);

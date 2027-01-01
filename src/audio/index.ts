@@ -18,6 +18,7 @@ export interface AudioController {
   playShopBuy(): void;
   playPriceTick(): void;
   playEndingChord(): void;
+  playSoldChime(): void;
   playHelmetTonk(): void;
   playBrickLay(): void;
   dispose(): void;
@@ -386,6 +387,27 @@ export function createAudioController(options: AudioOptions = {}): AudioControll
     });
   }
 
+  function playSoldChime(): void {
+    const context = ensureContext();
+    if (!context) {
+      return;
+    }
+    const now = context.currentTime;
+    // Bright 3-note deal-closed arpeggio (E5, A5, E6).
+    for (const [idx, freq] of [659.25, 880, 1318.5].entries()) {
+      const osc = context.createOscillator();
+      const g = context.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, now + idx * 0.08);
+      g.gain.setValueAtTime(0.001, now + idx * 0.08);
+      g.gain.linearRampToValueAtTime(0.11, now + idx * 0.08 + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.08 + 0.45);
+      osc.connect(g).connect(getOutputNode(context));
+      osc.start(now + idx * 0.08);
+      osc.stop(now + idx * 0.08 + 0.48);
+    }
+  }
+
   function playHelmetTonk(): void {
     const context = ensureContext();
     if (!context) return;
@@ -481,6 +503,7 @@ export function createAudioController(options: AudioOptions = {}): AudioControll
     playShopBuy,
     playPriceTick,
     playEndingChord,
+    playSoldChime,
     playHelmetTonk,
     playBrickLay,
     dispose,

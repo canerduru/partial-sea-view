@@ -181,6 +181,17 @@ After tuning pass 2 (`CELL_HP 3/5/13/18`, `CELL_SCRAP 2/3/8/10`, costs `160/380/
     - `npm run test:e2e`: `11/12` full run + `1/1` `m7-workers.spec.ts` PASS after worker front-Z raycast fix (`0` console errors, `0` warnings; `[hammer-check] dist=4.7px`; desktop `102.9k/72`–`101.9k/81`, mobile `88.2k/70`, `?workers=1` desktop `121.4k/108`).
     - Visually inspected: `public/og-image.png`, `m7-workers-day.png`, `m7-workers-patched.png`, `m6-clip-mid.png`.
 
+- **Ending flow polish ("Sell the house" / "Don't sell" consistency fixes)**:
+  - Fixed top-left plaque staying stuck on `FOR SALE` after choosing an ending: added `soldBadge` (`SOLD!` / `SATILDI!`) and `keptBadge` (`NOT FOR SALE` / `SATILIK DEĞİL`) in `src/ui/i18n.ts`, updated `src/ui/hud.ts` to sync header text + `.is-sold` / `.is-kept` + `.tier-bump` animation (reset on locale toggle), and styled olive green (`.is-sold`) / Aegean deep blue (`.is-kept`) headers in `src/style.css`.
+  - Separated visual/audio feedback between the two endings: added `setTeaGlassVisible(visible)` in `src/render/renderer.ts` and `playSoldChime()` (3-note arpeggio routed via `masterGain`) in `src/audio/index.ts`; selling now hides the tea glass and plays the sold chime, while keeping keeps the tea glass visible (`src/main.ts`).
+  - Fixed `ending_chosen.play_seconds` analytics bug in `src/main.ts` to report frozen `sim.state.economy.completionSeconds ?? sim.state.elapsedSeconds` instead of live elapsed time spent lingering on the 100% choice screen.
+  - **Verified**:
+    - `npm run typecheck`: PASS (`0` errors).
+    - `npm test`: PASS (`34/34` Vitest tests across 7 files).
+    - `npm run release:all`: `AUDIT PASS` on `web` (`critical_gz=2.40 MiB`), `itch` (`3.14 MiB` zip), and `crazygames` (`3.14 MiB` zip).
+    - `npx playwright test tests/e2e/smoke.spec.ts`: `2/2` PASS (`44.7s`, `0` console errors, `[hammer-check] dist=5.8px`, desktop `100%` `80.6k tris / 66 draws`).
+    - Visually inspected: `test-results/m2-100pct.png` (terracotta `FOR SALE`) and `test-results/m2-ending.png` (Aegean blue `NOT FOR SALE` + tea glass visible).
+
 ## Next
 - Real-device `?perf` FPS check by Caner on Mac (`60 fps`) and phone (`30 fps`) at `http://127.0.0.1:5173/?perf`, plus A/B playtest of `http://127.0.0.1:5173/?workers=1&perf`.
 - Optional WebKit E2E check (`npm run test:e2e:webkit`) once WebKit browser binary is installed.

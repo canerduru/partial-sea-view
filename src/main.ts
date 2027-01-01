@@ -261,10 +261,18 @@ async function start(): Promise<void> {
         renderer?.setEveningMode(true);
         audio.playEndingChord();
       } else if (ev.type === 'ending_chosen') {
+        if (ev.choice === 'sell') {
+          renderer?.setTeaGlassVisible(false);
+          audio.playSoldChime();
+        } else {
+          renderer?.setTeaGlassVisible(true);
+        }
         if (!clipMode) {
           analytics.track('ending_chosen', {
             choice: ev.choice,
-            play_seconds: Math.round(sim.state.elapsedSeconds),
+            play_seconds: Math.round(
+              sim.state.economy.completionSeconds ?? sim.state.elapsedSeconds
+            ),
           });
         }
       } else if (ev.type === 'full_game_interest_recorded') {
