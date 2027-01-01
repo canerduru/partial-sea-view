@@ -18,6 +18,9 @@ function createMemoryPlatform(id: PlatformId = 'web'): PlatformAdapter {
     storageSet: (k, v) => {
       store.set(k, v);
     },
+    storageRemove: (k) => {
+      store.delete(k);
+    },
     gameplayStart: () => {},
     gameplayStop: () => {},
   };
@@ -179,5 +182,82 @@ describe('analytics (M3)', () => {
     }
     const mainSrc = readFileSync(join(process.cwd(), 'src', 'main.ts'), 'utf8');
     expect(mainSrc).not.toContain('posthog-js');
+  });
+
+  it('revokes persisted GDPR/KVKK consent and seen flag when setConsent(denied) is called', () => {
+    const platform = createMemoryPlatform('web');
+    const a = createPostHogAnalytics({
+      platform,
+      seed: 11,
+      language: 'tr',
+      buildVersion: '0.7.1',
+      inputType: 'touch',
+      posthogKey: 'phc_test_key',
+      isDev: true,
+      hostname: 'example.com',
+      webdriver: false,
+    });
+
+    a.setConsent('granted');
+    expect(platform.storageGet('psv_analytics_consent')).toBe('granted');
+    expect(platform.storageGet('psv_seen_before')).toBe('1');
+    a.track('game_ready', { load_ms: 50 });
+    expect(a.getDebugHistory()[0]?.props.new_or_returning).toBe('new');
+    expect(a.getDebugHistory()[0]?.props.input_type).toBe('touch');
+
+    a.setConsent('denied');
+    expect(platform.storageGet('psv_analytics_consent')).toBeNull();
+    expect(platform.storageGet('psv_seen_before')).toBeNull();
+    a.track('first_hit', { ms_since_ready: 100 });
+    expect(a.getDebugHistory()[1]?.props.new_or_returning).toBeUndefined();
+    expect(a.getDebugHistory()[1]?.props.input_type).toBe('touch');
+
+    // Fresh visit after revocation must NOT restore granted consent.
+    const fresh = createPostHogAnalytics({
+      platform,
+      seed: 11,
+      language: 'tr',
+      buildVersion: '0.7.1',
+      inputType: 'touch',
+      posthogKey: 'phc_test_key',
+      isDev: true,
+      hostname: 'example.com',
+      webdriver: false,
+    });
+    expect(fresh.getConsent()).toBe('unset');
+    expect(fresh.requiresConsentPrompt()).toBe(true);
+    fresh.track('game_ready', { load_ms: 40 });
+    expect(fresh.getDebugHistory()[0]?.props.new_or_returning).toBeUndefined();
+  });
+
+  it('attaches input_type to session_end and supports reopenSession after tab resume', () => {
+    const platform = createMemoryPlatform('web');
+    const a = createPostHogAnalytics({
+      platform,
+      seed: 11,
+      language: 'en',
+      buildVersion: '0.7.1',
+      inputType: 'mouse',
+      posthogKey: 'phc_test_key',
+      isDev: true,
+      hostname: 'example.com',
+      webdriver: false,
+    });
+    const tracker = createSessionTracker();
+    tracker.markReady(0);
+    tracker.recordHit();
+    tracker.recordView(40, 12);
+
+    const firstEnd = tracker.buildSessionEnd(12);
+    expect(firstEnd).not.toBeNull();
+    expect(tracker.buildSessionEnd(13)).toBeNull();
+    a.flushSessionEnd({ ...firstEnd! });
+    expect(a.getDebugHistory()[0]?.props.input_type).toBe('mouse');
+
+    tracker.reopenSession();
+    tracker.recordView(100, 35);
+    const secondEnd = tracker.buildSessionEnd(35);
+    expect(secondEnd).not.toBeNull();
+    expect(secondEnd?.max_view).toBe(100);
   });
 });

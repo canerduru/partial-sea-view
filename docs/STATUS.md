@@ -110,9 +110,24 @@ After tuning pass 2 (`CELL_HP 3/5/13/18`, `CELL_SCRAP 2/3/8/10`, costs `160/380/
     - Playwright E2E (`workers: 1`): `12/12` PASS (`0` console errors, `0` real warnings; desktop default `92.7k–100.5k` tris / `77–80` draws; desktop `?workers=1` `116.5k` tris / `105–106` draws; mobile `390×844` `86.6k` tris / `71` draws).
     - Visually inspected: `m7-workers-day.png`, `m7-workers-patched.png`, `m5-dressed-35pct.png`, `m2-50pct.png`, `m2-mobile.png` (and `m5-dressed-mobile.png`).
 
+- **Audit Faz 1 (core bugs, GDPR/KVKK revocation, portal SDK race, security headers, strict locals):**
+  - Added `storageRemove(key)` to `PlatformAdapter` (`standalone`, `itch`, `crazygames`); `posthog.ts` `setConsent('denied')` now deletes both `psv_analytics_consent` and `psv_seen_before` from storage so revocation persists across reloads, and guards async `posthog-js` import with `disposed`.
+  - Fixed CrazyGames SDK v3 `async` race condition: switched injected script tag in `vite.config.ts` to `defer` and added bounded `waitForSdk()` polling + `load`/`error` script listeners in `src/platform/crazygames.ts` (clears timers cleanly).
+  - Analytics integrity: `?clip=1` now uses `createNoopAnalytics()`; attached `input_type` to all common event properties (`game_ready`, `session_end`, etc.); added `tracker.reopenSession()` on tab visibility resume so returning players still send final `session_end`.
+  - Bug & resource fixes: flushed `zeroMat` when the last active dust/chip expires in `src/render/particles.ts`; routed all Web Audio voices through a single `masterGain` node with instant mute + `suspend`/`resume` in `src/audio/index.ts`; disposed camera-local `sledgeModel`, `jackModel`, and `teaGlass` in `src/render/renderer.ts`; removed unused `isJack` local; made night-light intensity blend frame-rate-independent; added `start().catch()` fatal reload overlay + `webglcontextlost`/`webglcontextrestored` recovery banner in `src/main.ts`.
+  - Security & strictness: added `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`, and CSP (PostHog EU + `wasm-unsafe-eval`) to `public/_headers`; enabled `noUnusedLocals: true` in `tsconfig.json`.
+  - **Verified**:
+    - `npm run typecheck`: PASS (`0` errors with `noUnusedLocals: true`).
+    - `npm test`: PASS (`33/33` Vitest tests across 7 files including GDPR revocation, delayed CrazyGames SDK, `input_type` + `reopenSession`, and 150 bot runs).
+    - `npm run release:all`: `AUDIT PASS` on `web` (`critical_gz=2.26 MiB`), `itch` (`3.01 MiB` zip), and `crazygames` (`3.01 MiB` zip, `defer` SDK script).
+    - `npm run test:e2e`: `12/12` PASS (`2.2m`, `0` console errors, `0` warnings; `[hammer-check] dist=4.0px`; desktop `100.5k/80`, mobile `86.6k/71`, `?workers=1` `116.7k/106`).
+    - Visually inspected: `m3-consent.png` (confirmed `build_version: 0.7.1`, `input_type: "mouse"`) and `m5-dressed-0pct.png`.
+
 ## Next
-- Real-device `?perf` FPS check by Caner on his Mac (`60 fps` target) and phone (`30 fps` target) at `http://127.0.0.1:5173/?perf`, plus A/B playtest of `http://127.0.0.1:5173/?workers=1&perf`.
-- Live publishing (when Caner is ready): follow `docs/RELEASE.md` for Cloudflare Pages / Workers Static Assets (free, no card), itch.io ZIP, and CrazyGames ZIP.
+- **Faz 2 (after Caner OK):** Aegean-themed HUD redesign & declutter, zero per-frame DOM thrash (`innerHTML` removal), mobile `390×844` quick-shop bar & `?perf` / `?debug=events` placement, accessibility (`:focus-visible`, ARIA, `Escape`), and dry-humor real-estate tier quips.
+- **Faz 3:** 3D art jump (gloved sledgehammer/jackhammer hands, jagged multi-brick wall variants, organic plaster wear, bent rebar, rising rubble pile, warmer foreground & mobile portrait framing, dynamic Aegean waves/breeze audio).
+- **Faz 4:** Economy rebalancing, 3-tier auto-quality, `?workers=1` patch/draw-call fixes, new gulet-centered `og-image.png` & `?clip=1`, modular cleanup, WebKit E2E.
+- Real-device `?perf` FPS check by Caner on Mac (`60 fps`) and phone (`30 fps`) and live publishing per `docs/RELEASE.md`.
 
 ## Known Problems
 - Headless Chromium FPS numbers are software-rendered (SwiftShader) and are not valid real-device benchmarks.

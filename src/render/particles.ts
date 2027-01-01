@@ -207,9 +207,11 @@ export function createParticleSystem(
   const tempQuat = new THREE.Quaternion();
   const tempScale = new THREE.Vector3();
   const tempMat = new THREE.Matrix4();
+  let hadActiveDust = false;
+  let hadActiveChips = false;
 
   function render(): void {
-    let dustDirty = false;
+    let anyDustActive = false;
     for (let i = 0; i < dustCount; i += 1) {
       const slot = dustSlots[i]!;
       if (!slot.active) {
@@ -222,13 +224,14 @@ export function createParticleSystem(
       tempScale.set(scale, scale, scale);
       tempMat.compose(slot.pos, tempQuat, tempScale);
       dustMesh.setMatrixAt(i, tempMat);
-      dustDirty = true;
+      anyDustActive = true;
     }
-    if (dustDirty) {
+    if (anyDustActive || hadActiveDust) {
       dustMesh.instanceMatrix.needsUpdate = true;
     }
+    hadActiveDust = anyDustActive;
 
-    let chipDirty = false;
+    let anyChipActive = false;
     for (let i = 0; i < chipCount; i += 1) {
       const slot = chipSlots[i]!;
       if (!slot.active) {
@@ -241,11 +244,12 @@ export function createParticleSystem(
       tempScale.set(scale, scale, scale);
       tempMat.compose(slot.pos, tempQuat, tempScale);
       chipMesh.setMatrixAt(i, tempMat);
-      chipDirty = true;
+      anyChipActive = true;
     }
-    if (chipDirty) {
+    if (anyChipActive || hadActiveChips) {
       chipMesh.instanceMatrix.needsUpdate = true;
     }
+    hadActiveChips = anyChipActive;
   }
 
   function clear(): void {
@@ -257,6 +261,8 @@ export function createParticleSystem(
       chipSlots[i]!.active = false;
       chipMesh.setMatrixAt(i, zeroMat);
     }
+    hadActiveDust = false;
+    hadActiveChips = false;
     dustMesh.instanceMatrix.needsUpdate = true;
     chipMesh.instanceMatrix.needsUpdate = true;
   }

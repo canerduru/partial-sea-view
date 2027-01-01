@@ -20,6 +20,7 @@ import type {
   AnalyticsEventRecord,
   AnalyticsProps,
   ConsentState,
+  InputType,
 } from './types';
 
 export interface PostHogAnalyticsOptions {
@@ -27,6 +28,7 @@ export interface PostHogAnalyticsOptions {
   seed: number;
   language: 'en' | 'tr';
   buildVersion: string;
+  inputType?: InputType;
   posthogKey?: string;
   posthogHost?: string;
   isDev?: boolean;
@@ -59,7 +61,7 @@ interface PostHogLike {
 export function createPostHogAnalytics(
   options: PostHogAnalyticsOptions
 ): AnalyticsAdapter {
-  const { platform, seed, buildVersion, posthogKey } = options;
+  const { platform, seed, buildVersion, inputType, posthogKey } = options;
   const posthogHost = options.posthogHost || 'https://eu.i.posthog.com';
   const isWeb = platform.id === 'web';
   let language: 'en' | 'tr' = options.language;
@@ -114,6 +116,7 @@ export function createPostHogAnalytics(
 
   let sdk: PostHogLike | null = null;
   let sdkInitStarted = false;
+  let disposed = false;
   let initTimer: number | null = null;
   let nextEventId = 1;
   const debugHistory: AnalyticsEventRecord[] = [];
@@ -132,6 +135,9 @@ export function createPostHogAnalytics(
       language,
       ...extra,
     };
+    if (inputType) {
+      merged.input_type = inputType;
+    }
     if (utmSource) {
       merged.utm_source = utmSource;
     }
@@ -203,6 +209,9 @@ export function createPostHogAnalytics(
     const boot = (): void => {
       import('posthog-js')
         .then((mod) => {
+          if (disposed) {
+            return;
+          }
           const client = (mod.default ?? mod) as unknown as PostHogLike;
           client.init(posthogKey, {
             api_host: posthogHost,
@@ -260,7 +269,9 @@ export function createPostHogAnalytics(
         // Ignore SDK failure.
       }
     } else {
-      // Do NOT persist denial in browser storage; keep in memory only.
+      // Revoke persisted consent & seen flag immediately (GDPR/KVKK).
+      platform.storageRemove(CONSENT_STORAGE_KEY);
+      platform.storageRemove(SEEN_STORAGE_KEY);
       returningStatus = undefined;
       try {
         sdk?.opt_out_capturing();
@@ -318,6 +329,7 @@ export function createPostHogAnalytics(
   }
 
   function dispose(): void {
+    disposed = true;
     if (initTimer !== null && typeof window !== 'undefined') {
       window.clearTimeout(initTimer);
       initTimer = null;

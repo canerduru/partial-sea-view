@@ -7,7 +7,7 @@ const crazyGamesSdkPlugin = {
       return html;
     }
     const tag =
-      '    <script src="https://sdk.crazygames.com/crazygames-sdk-v3.js" async></script>\n';
+      '    <script src="https://sdk.crazygames.com/crazygames-sdk-v3.js" defer></script>\n';
     return html.replace('</head>', `${tag}  </head>`);
   },
 };

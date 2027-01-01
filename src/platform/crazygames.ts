@@ -30,6 +30,7 @@ interface CrazyGamesSdkV3 {
   data?: {
     getItem?: (key: string) => string | null;
     setItem?: (key: string, value: string) => void;
+    removeItem?: (key: string) => void;
   };
 }
 
@@ -43,7 +44,22 @@ declare global {
 
 export interface CrazyGamesPlatformOptions {
   initTimeoutMs?: number;
+  waitForSdkMs?: number;
+  pollIntervalMs?: number;
   getSdk?: () => CrazyGamesSdkV3 | undefined;
+}
+
+function findCrazyGamesScriptElement(): HTMLScriptElement | null {
+  if (typeof document === 'undefined') {
+    return null;
+  }
+  const scripts = document.querySelectorAll<HTMLScriptElement>('script[src]');
+  for (const script of scripts) {
+    if (script.src.includes('crazygames-sdk')) {
+      return script;
+    }
+  }
+  return null;
 }
 
 /**
@@ -55,27 +71,88 @@ export function createCrazyGamesPlatform(
   options: CrazyGamesPlatformOptions = {}
 ): PlatformAdapter {
   const initTimeoutMs = options.initTimeoutMs ?? 2500;
+  const pollIntervalMs = options.pollIntervalMs ?? 40;
   const getSdk =
     options.getSdk ??
     (() => (typeof window !== 'undefined' ? window.CrazyGames?.SDK : undefined));
   const memoryStorage = new Map<string, string>();
   let gameplayActive = false;
 
+  async function waitForSdk(): Promise<CrazyGamesSdkV3 | undefined> {
+    const immediate = getSdk();
+    if (immediate) {
+      return immediate;
+    }
+
+    const scriptEl = findCrazyGamesScriptElement();
+    if (!scriptEl && options.waitForSdkMs === undefined) {
+      return undefined;
+    }
+
+    const waitMs = options.waitForSdkMs ?? initTimeoutMs;
+    return await new Promise<CrazyGamesSdkV3 | undefined>((resolve) => {
+      let settled = false;
+      let pollId: ReturnType<typeof globalThis.setInterval> | null = null;
+      let timeoutId: ReturnType<typeof globalThis.setTimeout> | null = null;
+
+      const finish = (result: CrazyGamesSdkV3 | undefined): void => {
+        if (settled) return;
+        settled = true;
+        if (pollId !== null) globalThis.clearInterval(pollId);
+        if (timeoutId !== null) globalThis.clearTimeout(timeoutId);
+        if (scriptEl) {
+          scriptEl.removeEventListener('load', onLoad);
+          scriptEl.removeEventListener('error', onError);
+        }
+        resolve(result);
+      };
+
+      const onLoad = (): void => {
+        finish(getSdk());
+      };
+
+      const onError = (): void => {
+        finish(undefined);
+      };
+
+      if (scriptEl) {
+        scriptEl.addEventListener('load', onLoad, { once: true });
+        scriptEl.addEventListener('error', onError, { once: true });
+      }
+
+      pollId = globalThis.setInterval(() => {
+        const sdk = getSdk();
+        if (sdk) {
+          finish(sdk);
+        }
+      }, pollIntervalMs);
+
+      timeoutId = globalThis.setTimeout(() => {
+        finish(getSdk());
+      }, waitMs);
+    });
+  }
+
   async function init(): Promise<void> {
-    const sdk = getSdk();
+    const sdk = await waitForSdk();
     if (!sdk || typeof sdk.init !== 'function') {
       return;
     }
 
+    let timeoutId: ReturnType<typeof globalThis.setTimeout> | null = null;
     try {
       await Promise.race([
         Promise.resolve(sdk.init()),
         new Promise<void>((resolve) => {
-          globalThis.setTimeout(resolve, initTimeoutMs);
+          timeoutId = globalThis.setTimeout(resolve, initTimeoutMs);
         }),
       ]);
     } catch {
       // Never block or crash gameplay when the portal SDK fails.
+    } finally {
+      if (timeoutId !== null) {
+        globalThis.clearTimeout(timeoutId);
+      }
     }
   }
 
@@ -184,6 +261,20 @@ export function createCrazyGamesPlatform(
     }
   }
 
+  function storageRemove(key: string): void {
+    memoryStorage.delete(key);
+    try {
+      getSdk()?.data?.removeItem?.(key);
+    } catch {
+      // Ignore SDK storage errors.
+    }
+    try {
+      window.localStorage.removeItem(key);
+    } catch {
+      // Ignore blocked storage.
+    }
+  }
+
   function gameplayStart(): void {
     if (gameplayActive) return;
     gameplayActive = true;
@@ -213,6 +304,7 @@ export function createCrazyGamesPlatform(
     onMuteChange,
     storageGet,
     storageSet,
+    storageRemove,
     gameplayStart,
     gameplayStop,
   };

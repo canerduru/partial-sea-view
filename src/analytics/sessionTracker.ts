@@ -23,6 +23,7 @@ export interface SessionTracker {
   recordHit(): void;
   recordFrameMs(frameMs: number): void;
   buildSessionEnd(playSeconds: number): SessionEndPayload | null;
+  reopenSession(): void;
   resetRun(): void;
 }
 
@@ -123,6 +124,10 @@ export function createSessionTracker(): SessionTracker {
     };
   }
 
+  function reopenSession(): void {
+    sessionEndSent = false;
+  }
+
   function resetRun(): void {
     reached.clear();
   }
@@ -134,6 +139,7 @@ export function createSessionTracker(): SessionTracker {
     recordHit,
     recordFrameMs,
     buildSessionEnd,
+    reopenSession,
     resetRun,
   };
 }

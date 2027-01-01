@@ -45,6 +45,15 @@ export function createItchPlatform(): PlatformAdapter {
     }
   }
 
+  function storageRemove(key: string): void {
+    memoryStorage.delete(key);
+    try {
+      window.localStorage.removeItem(key);
+    } catch {
+      // Ignore blocked storage.
+    }
+  }
+
   return {
     id: 'itch',
     async init(): Promise<void> {
@@ -56,6 +65,7 @@ export function createItchPlatform(): PlatformAdapter {
     onMuteChange: () => () => {},
     storageGet,
     storageSet,
+    storageRemove,
     gameplayStart(): void {
       // No-op on itch.io.
     },

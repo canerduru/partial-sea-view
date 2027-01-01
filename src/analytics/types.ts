@@ -22,6 +22,7 @@ export interface AnalyticsCommonProps {
   platform: PlatformId;
   seed: number;
   language: 'en' | 'tr';
+  input_type?: InputType;
   new_or_returning?: 'new' | 'returning';
   utm_source?: string;
 }

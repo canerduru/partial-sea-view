@@ -14,6 +14,8 @@ describe('platform adapters (M6)', () => {
       p.gameplayStop();
       p.storageSet('k', 'v');
       expect(p.storageGet('k')).toBe('v');
+      p.storageRemove('k');
+      expect(p.storageGet('k')).toBeNull();
     }
   });
 
@@ -48,6 +50,9 @@ describe('platform adapters (M6)', () => {
           setItem: (k, v) => {
             dataStore.set(k, v);
           },
+          removeItem: (k) => {
+            dataStore.delete(k);
+          },
         },
       }),
     });
@@ -78,6 +83,28 @@ describe('platform adapters (M6)', () => {
 
     platform.storageSet('psv_muted', '1');
     expect(platform.storageGet('psv_muted')).toBe('1');
+    platform.storageRemove('psv_muted');
+    expect(platform.storageGet('psv_muted')).toBeNull();
+  });
+
+  it('crazygames adapter waits for a delayed async SDK before calling init', async () => {
+    const initMock = vi.fn().mockResolvedValue(undefined);
+    let calls = 0;
+    const platform = createCrazyGamesPlatform({
+      waitForSdkMs: 300,
+      pollIntervalMs: 10,
+      getSdk: () => {
+        calls += 1;
+        if (calls < 4) {
+          return undefined;
+        }
+        return { init: initMock };
+      },
+    });
+
+    await platform.init();
+    expect(calls).toBeGreaterThanOrEqual(4);
+    expect(initMock).toHaveBeenCalledTimes(1);
   });
 
   it('crazygames adapter never throws when SDK is missing or failing', async () => {
@@ -110,6 +137,9 @@ describe('platform adapters (M6)', () => {
           setItem: () => {
             throw new Error('blocked');
           },
+          removeItem: () => {
+            throw new Error('blocked');
+          },
         },
       }),
     });
@@ -120,5 +150,7 @@ describe('platform adapters (M6)', () => {
     expect(() => broken.onMuteChange(() => {})()).not.toThrow();
     expect(() => broken.storageSet('x', '1')).not.toThrow();
     expect(broken.storageGet('x')).toBe('1');
+    expect(() => broken.storageRemove('x')).not.toThrow();
+    expect(broken.storageGet('x')).toBeNull();
   });
 });

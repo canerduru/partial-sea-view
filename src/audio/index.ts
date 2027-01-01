@@ -30,6 +30,7 @@ export interface AudioOptions {
 export function createAudioController(options: AudioOptions = {}): AudioController {
   let muted = options.initialMuted ?? false;
   let ctx: AudioContext | null = null;
+  let masterGain: GainNode | null = null;
   let noiseBuffer: AudioBuffer | null = null;
   let lastPriceTickMs = 0;
 
@@ -47,6 +48,9 @@ export function createAudioController(options: AudioOptions = {}): AudioControll
       }
       try {
         ctx = new AudioCtor();
+        masterGain = ctx.createGain();
+        masterGain.gain.value = muted ? 0 : 1;
+        masterGain.connect(ctx.destination);
       } catch {
         return null;
       }
@@ -68,6 +72,10 @@ export function createAudioController(options: AudioOptions = {}): AudioControll
     return ctx;
   }
 
+  function getOutputNode(context: AudioContext): AudioNode {
+    return masterGain ?? context.destination;
+  }
+
   function unlock(): void {
     const context = ensureContext();
     if (context && context.state === 'suspended') {
@@ -83,6 +91,18 @@ export function createAudioController(options: AudioOptions = {}): AudioControll
 
   function setMuted(next: boolean): void {
     muted = next;
+    if (ctx && masterGain) {
+      masterGain.gain.setValueAtTime(muted ? 0 : 1, ctx.currentTime);
+      if (muted && ctx.state === 'running') {
+        ctx.suspend().catch(() => {
+          // Safe to ignore.
+        });
+      } else if (!muted && ctx.state === 'suspended') {
+        ctx.resume().catch(() => {
+          // Safe to ignore.
+        });
+      }
+    }
     options.onMuteChange?.(muted);
   }
 
@@ -117,7 +137,7 @@ export function createAudioController(options: AudioOptions = {}): AudioControll
       0.001,
       now + (isHeavy ? 0.18 : isJack ? 0.07 : 0.12)
     );
-    osc.connect(oscGain).connect(context.destination);
+    osc.connect(oscGain).connect(getOutputNode(context));
     osc.start(now);
     osc.stop(now + 0.2);
 
@@ -137,7 +157,7 @@ export function createAudioController(options: AudioOptions = {}): AudioControll
       0.001,
       now + (isHeavy ? 0.19 : isJack ? 0.06 : 0.11)
     );
-    noise.connect(filter).connect(noiseGain).connect(context.destination);
+    noise.connect(filter).connect(noiseGain).connect(getOutputNode(context));
     noise.start(now, Math.random() * 0.25, 0.22);
 
     // Layer 3: Crisp ring for weak spots or concrete/rebar hits.
@@ -156,7 +176,7 @@ export function createAudioController(options: AudioOptions = {}): AudioControll
         0.001,
         now + (isWeakSpot ? 0.2 : 0.1)
       );
-      ring.connect(ringGain).connect(context.destination);
+      ring.connect(ringGain).connect(getOutputNode(context));
       ring.start(now);
       ring.stop(now + 0.22);
     }
@@ -181,7 +201,7 @@ export function createAudioController(options: AudioOptions = {}): AudioControll
     gain.gain.setValueAtTime(0.01, now);
     gain.gain.linearRampToValueAtTime(0.24 * scale, now + 0.06);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.55);
-    rumble.connect(filter).connect(gain).connect(context.destination);
+    rumble.connect(filter).connect(gain).connect(getOutputNode(context));
     rumble.start(now, 0, 0.6);
 
     // Three staggered mini-clatter taps.
@@ -194,7 +214,7 @@ export function createAudioController(options: AudioOptions = {}): AudioControll
       tap.frequency.exponentialRampToValueAtTime(55, now + delay + 0.08);
       tapGain.gain.setValueAtTime(0.09 * scale, now + delay);
       tapGain.gain.exponentialRampToValueAtTime(0.001, now + delay + 0.09);
-      tap.connect(tapGain).connect(context.destination);
+      tap.connect(tapGain).connect(getOutputNode(context));
       tap.start(now + delay);
       tap.stop(now + delay + 0.1);
     }
@@ -215,7 +235,7 @@ export function createAudioController(options: AudioOptions = {}): AudioControll
       pop.frequency.exponentialRampToValueAtTime(110, now + 0.16);
       popGain.gain.setValueAtTime(0.2, now);
       popGain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
-      pop.connect(popGain).connect(context.destination);
+      pop.connect(popGain).connect(getOutputNode(context));
       pop.start(now);
       pop.stop(now + 0.2);
 
@@ -227,7 +247,7 @@ export function createAudioController(options: AudioOptions = {}): AudioControll
       const fizzGain = context.createGain();
       fizzGain.gain.setValueAtTime(0.16, now);
       fizzGain.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
-      fizz.connect(filter).connect(fizzGain).connect(context.destination);
+      fizz.connect(filter).connect(fizzGain).connect(getOutputNode(context));
       fizz.start(now, 0.1, 0.28);
       return;
     }
@@ -240,7 +260,7 @@ export function createAudioController(options: AudioOptions = {}): AudioControll
       osc.frequency.setValueAtTime(freq, now + idx * 0.055);
       g.gain.setValueAtTime(0.12, now + idx * 0.055);
       g.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.055 + 0.35);
-      osc.connect(g).connect(context.destination);
+      osc.connect(g).connect(getOutputNode(context));
       osc.start(now + idx * 0.055);
       osc.stop(now + idx * 0.055 + 0.38);
     }
@@ -259,7 +279,7 @@ export function createAudioController(options: AudioOptions = {}): AudioControll
       osc.frequency.setValueAtTime(freq, now + idx * 0.07);
       g.gain.setValueAtTime(0.12, now + idx * 0.07);
       g.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.07 + 0.18);
-      osc.connect(g).connect(context.destination);
+      osc.connect(g).connect(getOutputNode(context));
       osc.start(now + idx * 0.07);
       osc.stop(now + idx * 0.07 + 0.2);
     }
@@ -283,7 +303,7 @@ export function createAudioController(options: AudioOptions = {}): AudioControll
     osc.frequency.setValueAtTime(1040, now);
     g.gain.setValueAtTime(0.03, now);
     g.gain.exponentialRampToValueAtTime(0.001, now + 0.035);
-    osc.connect(g).connect(context.destination);
+    osc.connect(g).connect(getOutputNode(context));
     osc.start(now);
     osc.stop(now + 0.04);
   }
@@ -304,7 +324,7 @@ export function createAudioController(options: AudioOptions = {}): AudioControll
       g.gain.setValueAtTime(0.001, now + i * 0.08);
       g.gain.linearRampToValueAtTime(0.07, now + i * 0.08 + 0.35);
       g.gain.exponentialRampToValueAtTime(0.001, now + 2.6);
-      osc.connect(g).connect(context.destination);
+      osc.connect(g).connect(getOutputNode(context));
       osc.start(now + i * 0.08);
       osc.stop(now + 2.7);
     });
@@ -322,7 +342,7 @@ export function createAudioController(options: AudioOptions = {}): AudioControll
     osc.frequency.exponentialRampToValueAtTime(215, now + 0.14);
     g.gain.setValueAtTime(0.28, now);
     g.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
-    osc.connect(g).connect(context.destination);
+    osc.connect(g).connect(getOutputNode(context));
     osc.start(now);
     osc.stop(now + 0.26);
 
@@ -333,7 +353,7 @@ export function createAudioController(options: AudioOptions = {}): AudioControll
     overtone.frequency.exponentialRampToValueAtTime(520, now + 0.18);
     og.gain.setValueAtTime(0.14, now);
     og.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
-    overtone.connect(og).connect(context.destination);
+    overtone.connect(og).connect(getOutputNode(context));
     overtone.start(now);
     overtone.stop(now + 0.24);
   }
@@ -351,7 +371,7 @@ export function createAudioController(options: AudioOptions = {}): AudioControll
     osc.frequency.exponentialRampToValueAtTime(160 * jitter, now + 0.06);
     g.gain.setValueAtTime(0.09, now);
     g.gain.exponentialRampToValueAtTime(0.001, now + 0.07);
-    osc.connect(g).connect(context.destination);
+    osc.connect(g).connect(getOutputNode(context));
     osc.start(now);
     osc.stop(now + 0.08);
     // Light mortar trowel scrape
@@ -364,7 +384,7 @@ export function createAudioController(options: AudioOptions = {}): AudioControll
     const ng = context.createGain();
     ng.gain.setValueAtTime(0.07, now);
     ng.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
-    noise.connect(filter).connect(ng).connect(context.destination);
+    noise.connect(filter).connect(ng).connect(getOutputNode(context));
     noise.start(now, Math.random() * 0.2, 0.09);
   }
 
@@ -375,6 +395,7 @@ export function createAudioController(options: AudioOptions = {}): AudioControll
       });
       ctx = null;
     }
+    masterGain = null;
     noiseBuffer = null;
   }
 

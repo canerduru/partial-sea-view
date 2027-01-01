@@ -1,4 +1,5 @@
 import './style.css';
+import { createNoopAnalytics } from './analytics/noop';
 import { createPostHogAnalytics } from './analytics/posthog';
 import { createSessionTracker } from './analytics/sessionTracker';
 import type { AnalyticsEventRecord, ConsentState } from './analytics/types';
@@ -138,15 +139,19 @@ async function start(): Promise<void> {
   let text = getTranslations(locale);
   let reduceShake = platform.storageGet('psv_reduce_shake') === '1';
 
-  const analytics = createPostHogAnalytics({
-    platform,
-    seed: sim.state.seed,
-    language: locale,
-    buildVersion: import.meta.env.VITE_BUILD_VERSION || '0.6.0-m6',
-    posthogKey: import.meta.env.VITE_POSTHOG_KEY,
-    posthogHost: import.meta.env.VITE_POSTHOG_HOST,
-    isDev: import.meta.env.DEV,
-  });
+  const inputType = platform.isMobile() ? 'touch' : 'mouse';
+  const analytics = clipMode
+    ? createNoopAnalytics()
+    : createPostHogAnalytics({
+        platform,
+        seed: sim.state.seed,
+        language: locale,
+        buildVersion: import.meta.env.VITE_BUILD_VERSION || '0.7.1',
+        inputType,
+        posthogKey: import.meta.env.VITE_POSTHOG_KEY,
+        posthogHost: import.meta.env.VITE_POSTHOG_HOST,
+        isDev: import.meta.env.DEV,
+      });
   const tracker = createSessionTracker();
 
   const initialMuted =
@@ -464,6 +469,40 @@ async function start(): Promise<void> {
     },
   };
 
+  let contextLostBanner: HTMLDivElement | null = null;
+
+  function showContextLostBanner(container: HTMLElement): void {
+    if (contextLostBanner) return;
+    const banner = document.createElement('div');
+    banner.className = 'ending-card';
+    banner.setAttribute('role', 'alert');
+    const title = document.createElement('div');
+    title.className = 'ending-title';
+    title.textContent =
+      locale === 'tr' ? 'Grafik bağlamı kayboldu' : 'Graphics context lost';
+    const body = document.createElement('div');
+    body.className = 'ending-body';
+    body.textContent =
+      locale === 'tr'
+        ? 'Tarayıcı WebGL bağlamını sıfırladı. Geri yükleniyor veya sayfayı yenileyebilirsin.'
+        : 'The browser reset the WebGL context. Restoring, or reload to continue.';
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'hud-button primary';
+    btn.textContent = locale === 'tr' ? 'Yeniden Dene' : 'Reload';
+    btn.addEventListener('click', () => window.location.reload());
+    banner.append(title, body, btn);
+    container.appendChild(banner);
+    contextLostBanner = banner;
+  }
+
+  function clearContextLostBanner(): void {
+    if (contextLostBanner) {
+      contextLostBanner.remove();
+      contextLostBanner = null;
+    }
+  }
+
   renderer = await createSceneRenderer({
     canvas,
     isMobile: platform.isMobile(),
@@ -471,6 +510,14 @@ async function start(): Promise<void> {
     seed: sim.state.seed,
     greyMode: params.get('grey') === '1',
     workersEnabled,
+    onContextLost: () => {
+      showContextLostBanner(hudRoot);
+    },
+    onContextRestored: () => {
+      clearContextLostBanner();
+      handleResize();
+      renderer?.syncWall(sim.state.wall);
+    },
   });
   renderer.setReduceShake(reduceShake);
 
@@ -528,8 +575,11 @@ async function start(): Promise<void> {
     if (document.hidden) {
       platform.gameplayStop();
       sendSessionEnd();
-    } else if (!clipMode && sim.state.totalHits > 0 && sim.state.economy.endingPhase === 'playing') {
-      platform.gameplayStart();
+    } else {
+      tracker.reopenSession();
+      if (!clipMode && sim.state.totalHits > 0 && sim.state.economy.endingPhase === 'playing') {
+        platform.gameplayStart();
+      }
     }
   };
 
@@ -676,9 +726,53 @@ async function start(): Promise<void> {
     perfOverlay?.dispose();
     debugEventsOverlay?.dispose();
     audio.dispose();
+    clearContextLostBanner();
     renderer?.dispose();
     analytics.dispose();
   });
 }
 
-void start();
+function showFatalOverlay(
+  container: HTMLElement,
+  message: string,
+  retryLabel: string
+): void {
+  const existing = container.querySelector('.ending-card[data-fatal="1"]');
+  if (existing) return;
+  const loading = container.querySelector('.loading-pill');
+  loading?.classList.add('hidden');
+
+  const card = document.createElement('div');
+  card.className = 'ending-card';
+  card.dataset.fatal = '1';
+  card.setAttribute('role', 'alert');
+  card.style.pointerEvents = 'auto';
+
+  const body = document.createElement('div');
+  body.className = 'ending-body';
+  body.textContent = message;
+
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'hud-button primary';
+  btn.textContent = retryLabel;
+  btn.addEventListener('click', () => window.location.reload());
+
+  card.append(body, btn);
+  container.appendChild(card);
+}
+
+start().catch((err) => {
+  const isTr =
+    typeof navigator !== 'undefined' &&
+    navigator.language.toLowerCase().startsWith('tr');
+  const root = document.getElementById('hud') ?? document.body;
+  showFatalOverlay(
+    root,
+    isTr
+      ? '3D sahne yüklenemedi (WebGL veya ağ hatası). Lütfen sayfayı yenile.'
+      : 'Could not load the 3D scene (WebGL or network error). Please reload.',
+    isTr ? 'Yeniden Dene' : 'Reload'
+  );
+  console.error('Boot failed:', err);
+});

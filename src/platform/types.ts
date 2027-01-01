@@ -9,6 +9,7 @@ export interface PlatformAdapter {
   onMuteChange(listener: (muted: boolean) => void): () => void;
   storageGet(key: string): string | null;
   storageSet(key: string, value: string): void;
+  storageRemove(key: string): void;
   gameplayStart(): void;
   gameplayStop(): void;
 }

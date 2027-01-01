@@ -86,6 +86,8 @@ export interface RendererOptions {
   seed: number;
   greyMode?: boolean;
   workersEnabled?: boolean;
+  onContextLost?: () => void;
+  onContextRestored?: () => void;
 }
 
 function lerp(a: number, b: number, t: number): number {
@@ -665,11 +667,17 @@ export async function createSceneRenderer(
   let shakeMag = 0;
   let shakeVelX = 0;
   let shakeVelY = 0;
+  let lastRenderElapsed = 0;
 
   const onContextLost = (event: Event): void => {
     event.preventDefault();
+    options.onContextLost?.();
+  };
+  const onContextRestored = (): void => {
+    options.onContextRestored?.();
   };
   canvas.addEventListener('webglcontextlost', onContextLost, false);
+  canvas.addEventListener('webglcontextrestored', onContextRestored, false);
 
   function setActiveTool(toolId: ToolId): void {
     currentToolId = toolId;
@@ -1063,7 +1071,6 @@ export async function createSceneRenderer(
 
     // Ray-projected tool strike: tool head/tip hits the exact clicked brick.
     const activeTool = curr.swingTool;
-    const isJack = activeTool === 'jackhammer';
 
     if ((curr.impactFreezeTicks > 0 || visualStrikeFrames > 0) && !eveningMode) {
       const strikeCol =
@@ -1168,16 +1175,20 @@ export async function createSceneRenderer(
     }
 
     // Brief dusk/night dim during ?workers=1 night patching (never interferes with 100% sunset).
+    const renderDt = Math.max(0, Math.min(0.1, elapsed - lastRenderElapsed));
+    lastRenderElapsed = elapsed;
+    const lightBlend = renderDt > 0 ? 1 - Math.exp(-12 * renderDt) : 0.25;
+
     if (!eveningMode && curr.workers.enabled) {
       const isNight = curr.workers.phase === 'night_patch';
       const nightFactor = isNight ? 0.85 : 0;
       const targetSun = isNight ? 0.55 : dressed ? 2.25 : 2.0;
       const targetHemi = isNight ? 0.32 : dressed ? 0.72 : 0.85;
-      sun.intensity = lerp(sun.intensity, targetSun, 0.25);
-      hemi.intensity = lerp(hemi.intensity, targetHemi, 0.25);
+      sun.intensity = lerp(sun.intensity, targetSun, lightBlend);
+      hemi.intensity = lerp(hemi.intensity, targetHemi, lightBlend);
       if (nightWorkLight) {
         const targetLamp = isNight ? 6.0 : 0.0;
-        nightWorkLight.intensity = lerp(nightWorkLight.intensity, targetLamp, 0.25);
+        nightWorkLight.intensity = lerp(nightWorkLight.intensity, targetLamp, lightBlend);
         const w0 = curr.workers.workers[0];
         if (isNight && w0) {
           nightWorkLight.position.set(
@@ -1277,8 +1288,22 @@ export async function createSceneRenderer(
     };
   }
 
+  function disposeObjectResources(obj: THREE.Object3D): void {
+    obj.traverse((node) => {
+      if (node instanceof THREE.Mesh) {
+        node.geometry.dispose();
+        if (Array.isArray(node.material)) {
+          for (const m of node.material) m.dispose();
+        } else {
+          node.material.dispose();
+        }
+      }
+    });
+  }
+
   function dispose(): void {
     canvas.removeEventListener('webglcontextlost', onContextLost);
+    canvas.removeEventListener('webglcontextrestored', onContextRestored);
     wallMesh.dispose();
     cracks.dispose();
     particles.dispose();
@@ -1288,6 +1313,9 @@ export async function createSceneRenderer(
     workersMesh?.dispose();
     skyDome?.dispose();
     seaShader?.dispose();
+    disposeObjectResources(sledgeModel);
+    disposeObjectResources(jackModel);
+    disposeObjectResources(teaGlass);
     for (const mat of materialCache.values()) {
       mat.dispose();
     }

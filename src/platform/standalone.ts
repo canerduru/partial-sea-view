@@ -45,6 +45,15 @@ export function createStandalonePlatform(): PlatformAdapter {
     }
   }
 
+  function storageRemove(key: string): void {
+    memoryStorage.delete(key);
+    try {
+      window.localStorage.removeItem(key);
+    } catch {
+      // Ignore blocked storage.
+    }
+  }
+
   return {
     id: 'web',
     async init(): Promise<void> {
@@ -56,6 +65,7 @@ export function createStandalonePlatform(): PlatformAdapter {
     onMuteChange: () => () => {},
     storageGet,
     storageSet,
+    storageRemove,
     gameplayStart(): void {
       // No-op on standalone web.
     },

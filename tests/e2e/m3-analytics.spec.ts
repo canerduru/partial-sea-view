@@ -86,6 +86,27 @@ test('consent bar, implicit No on first hit, ?debug=events panel, and settings t
   expect(afterToggle!.consent).toBe('granted');
   await page.screenshot({ path: 'test-results/m3-debug-events.png' });
 
+  // Toggle stats consent OFF again -> must remove localStorage keys so reload does not re-grant.
+  await page.locator('[data-action="toggle-stats"]').click();
+  const afterRevoke = await page.evaluate(() => ({
+    state: (window as DebugWindow).__PSV_DEBUG__?.getAnalyticsState() ?? null,
+    storedConsent: window.localStorage.getItem('psv_analytics_consent'),
+    storedSeen: window.localStorage.getItem('psv_seen_before'),
+  }));
+  expect(afterRevoke.state!.consent).toBe('denied');
+  expect(afterRevoke.storedConsent).toBeNull();
+  expect(afterRevoke.storedSeen).toBeNull();
+
+  await page.reload();
+  await page.waitForFunction(() => {
+    const dbg = (window as DebugWindow).__PSV_DEBUG__;
+    return dbg !== undefined && dbg.isReady();
+  });
+  const afterReload = await page.evaluate(
+    () => (window as DebugWindow).__PSV_DEBUG__?.getAnalyticsState() ?? null
+  );
+  expect(afterReload!.consent).not.toBe('granted');
+
   expect(consoleErrors).toEqual([]);
   expect(pageErrors).toEqual([]);
 });
