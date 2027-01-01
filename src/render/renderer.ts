@@ -1089,13 +1089,17 @@ export async function createSceneRenderer(
     const sx = reduceShake ? 0 : shakeVelX + (Math.random() * 2 - 1) * shakeMag * 0.35;
     const sy = reduceShake ? 0 : shakeVelY + (Math.random() * 2 - 1) * shakeMag * 0.35;
 
+    const isPortrait = width < height;
+    const panXRange = isPortrait
+      ? CAMERA_PARALLAX.portraitPanX
+      : CAMERA_PARALLAX.maxOffsetX;
     camera.position.set(
-      baseCamPos.x + currentParallax.x * CAMERA_PARALLAX.maxOffsetX + sx,
+      baseCamPos.x + currentParallax.x * panXRange + sx,
       baseCamPos.y + currentParallax.y * CAMERA_PARALLAX.maxOffsetY + sy,
       baseCamPos.z
     );
     camera.lookAt(
-      baseCamTarget.x + sx * 0.6,
+      baseCamTarget.x + (isPortrait ? currentParallax.x * 0.55 : 0) + sx * 0.6,
       baseCamTarget.y + sy * 0.6,
       baseCamTarget.z
     );

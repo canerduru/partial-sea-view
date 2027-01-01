@@ -192,6 +192,16 @@ After tuning pass 2 (`CELL_HP 3/5/13/18`, `CELL_SCRAP 2/3/8/10`, costs `160/380/
     - `npx playwright test tests/e2e/smoke.spec.ts`: `2/2` PASS (`44.7s`, `0` console errors, `[hammer-check] dist=5.8px`, desktop `100%` `80.6k tris / 66 draws`).
     - Visually inspected: `test-results/m2-100pct.png` (terracotta `FOR SALE`) and `test-results/m2-ending.png` (Aegean blue `NOT FOR SALE` + tea glass visible).
 
+- **Mobile real-device fixes (iPhone portrait & landscape test)**:
+  - Measured on real iPhone (`414×730` portrait, `?workers=1&perf`): **`56 FPS` (`18.0 ms`)** at `Quality: high`, `DPR: 1.50`, `97,778 tris`, `70 draw calls`.
+  - Fixed landscape iOS Chrome clipping/margins & `.perf-overlay` overlap: pinned `#game-canvas` to `position: fixed; inset: 0; width: 100%; height: 100%;` in `src/style.css`, added `orientationchange` + `visualViewport.resize` handling in `src/main.ts`, compacted `@media (max-height: 480px)` HUD stack & top-right buttons, and moved `.perf-overlay` to bottom-right on short landscape viewports.
+  - Widened portrait horizontal framing & added portrait left/right pan: raised `CAMERA_PARALLAX.maxPortraitFov` (`74 → 86`) and added `portraitPanX: 1.45` in `src/sim/balance.ts`, wired into `updateParallax()` in `src/render/renderer.ts` so portrait players see much more of the wall and smoothly pan left/right when aiming near the edges.
+  - **Verified**:
+    - `npm run typecheck`: PASS (`0` errors).
+    - `npm test`: PASS (`34/34` Vitest tests).
+    - `npx playwright test tests/e2e/m5-dressed.spec.ts tests/e2e/smoke.spec.ts`: `4/4` PASS (`1.1m`, `0` console errors, `[hammer-check] dist=5.4px`).
+    - Visually inspected: `test-results/m5-dressed-mobile.png` and `test-results/m2-mobile.png`.
+
 ## Next
 - Real-device `?perf` FPS check by Caner on Mac (`60 fps`) and phone (`30 fps`) at `http://127.0.0.1:5173/?perf`, plus A/B playtest of `http://127.0.0.1:5173/?workers=1&perf`.
 - Optional WebKit E2E check (`npm run test:e2e:webkit`) once WebKit browser binary is installed.

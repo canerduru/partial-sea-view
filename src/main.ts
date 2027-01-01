@@ -542,10 +542,17 @@ async function start(): Promise<void> {
   renderer.setReduceShake(reduceShake);
 
   const handleResize = (): void => {
-    renderer?.resize(window.innerWidth, window.innerHeight);
+    const vw = window.visualViewport?.width ?? window.innerWidth;
+    const vh = window.visualViewport?.height ?? window.innerHeight;
+    renderer?.resize(vw, vh);
+  };
+  const handleOrientationChange = (): void => {
+    window.setTimeout(handleResize, 120);
   };
   handleResize();
   window.addEventListener('resize', handleResize);
+  window.addEventListener('orientationchange', handleOrientationChange);
+  window.visualViewport?.addEventListener('resize', handleResize);
 
   ready = true;
   loadingState = false;
@@ -792,6 +799,8 @@ async function start(): Promise<void> {
     unsubscribeMute();
     window.cancelAnimationFrame(rafId);
     window.removeEventListener('resize', handleResize);
+    window.removeEventListener('orientationchange', handleOrientationChange);
+    window.visualViewport?.removeEventListener('resize', handleResize);
     window.removeEventListener('error', handleError);
     window.removeEventListener('unhandledrejection', handleRejection);
     window.removeEventListener('keydown', handleKeyDown);

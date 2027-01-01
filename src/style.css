@@ -42,8 +42,10 @@ a:focus-visible {
 }
 
 #game-canvas {
-  width: 100vw;
-  height: 100dvh;
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
   display: block;
   cursor: crosshair;
   touch-action: none;
@@ -1007,10 +1009,73 @@ a:focus-visible {
   }
 }
 
-/* Compact landscape phones (800x450 etc.) */
+/* Compact landscape phones (800x450, 800x284, etc.) */
 @media (max-height: 480px) {
+  .hud-left-stack {
+    width: clamp(150px, 24vw, 186px);
+    gap: 4px;
+    top: max(6px, env(safe-area-inset-top));
+    left: max(8px, env(safe-area-inset-left));
+  }
+
+  .for-sale-header {
+    padding: 3px 7px;
+  }
+
+  .for-sale-price {
+    padding: 2px 7px 1px;
+    font-size: 16px;
+  }
+
+  .sea-view-panel {
+    padding: 2px 7px 5px;
+  }
+
+  .scrap-chip {
+    padding: 3px 8px;
+    font-size: 11px;
+  }
+
+  .scrap-value {
+    font-size: 12px;
+  }
+
+  .worker-chip {
+    padding: 3px 7px;
+    font-size: 10px;
+  }
+
+  .hud-top-right {
+    top: max(6px, env(safe-area-inset-top));
+    right: max(12px, env(safe-area-inset-right));
+  }
+
+  .icon-btn {
+    min-height: 36px;
+    padding: 0 10px;
+    font-size: 12px;
+  }
+
+  .settings-btn {
+    width: 36px;
+    min-width: 36px;
+    padding: 0;
+  }
+
   .intro-stack {
-    top: max(8px, env(safe-area-inset-top));
+    top: max(6px, env(safe-area-inset-top));
+  }
+
+  .quick-shop-bar {
+    bottom: max(6px, env(safe-area-inset-bottom));
+  }
+
+  .perf-overlay {
+    left: auto;
+    right: max(12px, env(safe-area-inset-right));
+    bottom: max(62px, calc(env(safe-area-inset-bottom) + 56px));
+    font-size: 10px;
+    padding: 4px 7px;
   }
 
   .consent-bar {
