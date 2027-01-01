@@ -66,6 +66,8 @@ export interface GameRenderer {
   setReduceShake(enabled: boolean): void;
   setEveningMode(enabled: boolean): void;
   setTeaGlassVisible(visible: boolean): void;
+  setLookPanDir(dir: -1 | 0 | 1): void;
+  addLookPan(deltaWorldX: number): void;
   setQualityLevel(level: QualityTier): void;
   setGuletPhaseForCapture(phase: number | null): void;
   applySimEvents(wall: WallState, events: SimEvent[]): void;
@@ -705,6 +707,9 @@ export async function createSceneRenderer(
   let shakeMag = 0;
   let shakeVelX = 0;
   let shakeVelY = 0;
+  let lookPanDir = 0;
+  let targetLookPanX = 0;
+  let currentLookPanX = 0;
   let lastRenderElapsed = 0;
 
   const onContextLost = (event: Event): void => {
@@ -771,6 +776,20 @@ export async function createSceneRenderer(
     teaGlass.visible = visible && eveningMode;
   }
 
+  function setLookPanDir(dir: -1 | 0 | 1): void {
+    lookPanDir = dir;
+  }
+
+  function addLookPan(deltaWorldX: number): void {
+    if (width >= height) {
+      return;
+    }
+    targetLookPanX = Math.max(
+      CAMERA_PARALLAX.portraitLookMinX,
+      Math.min(CAMERA_PARALLAX.portraitLookMaxX, targetLookPanX + deltaWorldX)
+    );
+  }
+
   function setGuletPhaseForCapture(phase: number | null): void {
     guletCaptureOverride =
       phase === null ? null : Math.max(0, Math.min(1, phase));
@@ -811,8 +830,19 @@ export async function createSceneRenderer(
         CAMERA_PARALLAX.maxPortraitFov,
         t
       );
+    } else if (aspect > 1.9) {
+      const t = Math.min(1, (aspect - 1.9) / 0.9);
+      camera.fov = lerp(
+        CAMERA_PARALLAX.baseFov,
+        CAMERA_PARALLAX.minUltrawideFov,
+        t
+      );
     } else {
       camera.fov = CAMERA_PARALLAX.baseFov;
+    }
+    if (width >= height) {
+      targetLookPanX = 0;
+      lookPanDir = 0;
     }
     camera.updateProjectionMatrix();
   }
@@ -1045,6 +1075,9 @@ export async function createSceneRenderer(
     shakeMag = 0;
     shakeVelX = 0;
     shakeVelY = 0;
+    lookPanDir = 0;
+    targetLookPanX = 0;
+    currentLookPanX = 0;
   }
 
   function stepPhysics(dt: number): void {
@@ -1089,17 +1122,24 @@ export async function createSceneRenderer(
     const sx = reduceShake ? 0 : shakeVelX + (Math.random() * 2 - 1) * shakeMag * 0.35;
     const sy = reduceShake ? 0 : shakeVelY + (Math.random() * 2 - 1) * shakeMag * 0.35;
 
-    const isPortrait = width < height;
-    const panXRange = isPortrait
-      ? CAMERA_PARALLAX.portraitPanX
-      : CAMERA_PARALLAX.maxOffsetX;
+    if (width < height && lookPanDir !== 0) {
+      targetLookPanX = Math.max(
+        CAMERA_PARALLAX.portraitLookMinX,
+        Math.min(
+          CAMERA_PARALLAX.portraitLookMaxX,
+          targetLookPanX + lookPanDir * CAMERA_PARALLAX.portraitPanSpeed * dt
+        )
+      );
+    }
+    currentLookPanX = lerp(currentLookPanX, targetLookPanX, blend);
+
     camera.position.set(
-      baseCamPos.x + currentParallax.x * panXRange + sx,
+      baseCamPos.x + currentParallax.x * CAMERA_PARALLAX.maxOffsetX + sx,
       baseCamPos.y + currentParallax.y * CAMERA_PARALLAX.maxOffsetY + sy,
       baseCamPos.z
     );
     camera.lookAt(
-      baseCamTarget.x + (isPortrait ? currentParallax.x * 0.55 : 0) + sx * 0.6,
+      baseCamTarget.x + currentLookPanX + sx * 0.6,
       baseCamTarget.y + sy * 0.6,
       baseCamTarget.z
     );
@@ -1474,6 +1514,8 @@ export async function createSceneRenderer(
     setReduceShake,
     setEveningMode,
     setTeaGlassVisible,
+    setLookPanDir,
+    addLookPan,
     setQualityLevel,
     setGuletPhaseForCapture,
     applySimEvents,

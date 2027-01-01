@@ -179,11 +179,14 @@ export const CRACK_DECALS = {
 export const CAMERA_PARALLAX = {
   maxOffsetX: 0.16,
   maxOffsetY: 0.09,
-  portraitPanX: 1.45,
+  portraitLookMinX: -4.2,
+  portraitLookMaxX: 5.0,
+  portraitPanSpeed: 6.5,
   smoothing: 8.0,
   minLandscapeAspect: 1.35,
   baseFov: 44.1,
-  maxPortraitFov: 86,
+  minUltrawideFov: 36,
+  maxPortraitFov: 84,
 } as const;
 
 export const GULET_DRIFT = {

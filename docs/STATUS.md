@@ -202,6 +202,17 @@ After tuning pass 2 (`CELL_HP 3/5/13/18`, `CELL_SCRAP 2/3/8/10`, costs `160/380/
     - `npx playwright test tests/e2e/m5-dressed.spec.ts tests/e2e/smoke.spec.ts`: `4/4` PASS (`1.1m`, `0` console errors, `[hammer-check] dist=5.4px`).
     - Visually inspected: `test-results/m5-dressed-mobile.png` and `test-results/m2-mobile.png`.
 
+- **iOS real-device audio unlock, portrait camera look pan, and ultra-short landscape polish**:
+  - **iOS WebKit audio unlock** (`src/audio/index.ts`, `src/main.ts`): set `navigator.audioSession.type = 'playback'` (iOS 17+ silent-switch compatibility), play a 1-sample silent buffer on first synchronous gesture, call `unlock()` on unmute, and bind capture listeners on `pointerdown`, `touchstart`, `touchend`, and `click`.
+  - **Portrait camera left/right look** (`src/sim/balance.ts`, `src/input/index.ts`, `src/render/renderer.ts`, `src/ui/hud.ts`, `src/style.css`): added 2-finger horizontal swipe panning (`onPanDelta`) plus subtle portrait-only translucent `◀`/`▶` buttons (`top: 52%`, `z-index: 4`, hidden on desktop/landscape and while shop drawer/ending/clip mode is active). Camera position stays anchored while `lookAt` pans smoothly (`portraitLookMinX: -4.2`, `portraitLookMaxX: 5.0`), resetting on landscape rotation or reset.
+  - **Ultra-short landscape & web-app meta** (`index.html`, `src/render/renderer.ts`, `src/style.css`): added `apple-mobile-web-app-capable` / `black-translucent` meta tags, tightened FOV for ultra-wide landscape (`aspect > 1.9` → down to `minUltrawideFov: 36°`), and compacted `.for-sale-card`, `.quick-shop-bar`, and `.perf-overlay` under `@media (max-height: 440px)`.
+  - **Verified**:
+    - `npm run typecheck`: PASS (`0` errors).
+    - `npm test`: PASS (`34/34` Vitest tests).
+    - `npm run build:web`: `AUDIT PASS [web]` (`critical_gz=2.40 MiB`).
+    - `npx playwright test tests/e2e/m5-dressed.spec.ts tests/e2e/smoke.spec.ts`: `4/4` PASS (`1.1m`, `0` console errors, `[hammer-check] dist=2.8px`, desktop `102.9k/72`–`101.9k/81`, mobile `96.1k/72`).
+    - Visually inspected: `test-results/m5-dressed-mobile.png` (`◀`/`▶` cleanly positioned at mid-left/mid-right, zero overlap with `.perf-overlay` or dock) and `test-results/m2-mobile.png` (hidden while shop drawer is open).
+
 ## Next
 - Real-device `?perf` FPS check by Caner on Mac (`60 fps`) and phone (`30 fps`) at `http://127.0.0.1:5173/?perf`, plus A/B playtest of `http://127.0.0.1:5173/?workers=1&perf`.
 - Optional WebKit E2E check (`npm run test:e2e:webkit`) once WebKit browser binary is installed.

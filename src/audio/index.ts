@@ -31,6 +31,7 @@ export interface AudioOptions {
 
 export function createAudioController(options: AudioOptions = {}): AudioController {
   let muted = options.initialMuted ?? false;
+  let iosUnlocked = false;
   let ctx: AudioContext | null = null;
   let masterGain: GainNode | null = null;
   let noiseBuffer: AudioBuffer | null = null;
@@ -130,11 +131,39 @@ export function createAudioController(options: AudioOptions = {}): AudioControll
   }
 
   function unlock(): void {
+    if (muted) {
+      return;
+    }
+    try {
+      const nav = navigator as Navigator & {
+        audioSession?: { type: string };
+      };
+      if (nav.audioSession && nav.audioSession.type !== 'playback') {
+        nav.audioSession.type = 'playback';
+      }
+    } catch {
+      // Ignore on browsers without navigator.audioSession.
+    }
     const context = ensureContext();
-    if (context && context.state === 'suspended') {
+    if (!context) {
+      return;
+    }
+    if (context.state !== 'running') {
       context.resume().catch(() => {
-        // Safe to ignore.
+        // Safe to ignore until next gesture.
       });
+    }
+    if (!iosUnlocked || context.state !== 'running') {
+      try {
+        const buffer = context.createBuffer(1, 1, context.sampleRate);
+        const src = context.createBufferSource();
+        src.buffer = buffer;
+        src.connect(getOutputNode(context));
+        src.start(0);
+        iosUnlocked = true;
+      } catch {
+        // Safe to ignore.
+      }
     }
   }
 
@@ -155,6 +184,9 @@ export function createAudioController(options: AudioOptions = {}): AudioControll
           // Safe to ignore.
         });
       }
+    }
+    if (!muted) {
+      unlock();
     }
     options.onMuteChange?.(muted);
   }

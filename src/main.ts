@@ -128,7 +128,9 @@ async function start(): Promise<void> {
   const platform = createPlatform();
   await platform.init();
   const isPortal = platform.id !== 'web';
-  const input = createInputController(canvas);
+  const input = createInputController(canvas, {
+    onPanDelta: (deltaNdcX) => renderer?.addLookPan(-deltaNdcX * 4.5),
+  });
   const sim = createSim(parseSeed(), { workersEnabled });
 
   let locale: Locale =
@@ -167,6 +169,13 @@ async function start(): Promise<void> {
     initialMuted,
     onMuteChange: (m) => platform.storageSet('psv_muted', m ? '1' : '0'),
   });
+  const unlockAudioGesture = (): void => {
+    audio.unlock();
+  };
+  window.addEventListener('pointerdown', unlockAudioGesture, { capture: true, passive: true });
+  window.addEventListener('touchstart', unlockAudioGesture, { capture: true, passive: true });
+  window.addEventListener('touchend', unlockAudioGesture, { capture: true, passive: true });
+  window.addEventListener('click', unlockAudioGesture, { capture: true, passive: true });
   const unsubscribeMute = platform.onMuteChange((portalMuted) => {
     audio.setMuted(portalMuted);
     syncHud();
@@ -369,6 +378,7 @@ async function start(): Promise<void> {
       renderer?.resetVisuals(sim.state.wall);
       syncHud();
     },
+    onPanDir: (dir) => renderer?.setLookPanDir(dir),
   }, platform.isMobile());
   hud.setClipMode(clipMode);
   hud.setLoading(true);
@@ -798,6 +808,10 @@ async function start(): Promise<void> {
     sendSessionEnd();
     unsubscribeMute();
     window.cancelAnimationFrame(rafId);
+    window.removeEventListener('pointerdown', unlockAudioGesture, { capture: true });
+    window.removeEventListener('touchstart', unlockAudioGesture, { capture: true });
+    window.removeEventListener('touchend', unlockAudioGesture, { capture: true });
+    window.removeEventListener('click', unlockAudioGesture, { capture: true });
     window.removeEventListener('resize', handleResize);
     window.removeEventListener('orientationchange', handleOrientationChange);
     window.visualViewport?.removeEventListener('resize', handleResize);
