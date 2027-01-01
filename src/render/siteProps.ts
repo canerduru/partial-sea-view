@@ -71,10 +71,10 @@ function mergeColoredParts(parts: ColoredPart[], greyMode: boolean): THREE.Buffe
 
 function addSafetyCone(parts: ColoredPart[], x: number, y: number, z: number): void {
   parts.push(
-    { geo: new THREE.BoxGeometry(0.28, 0.036, 0.28), color: '#1f2937', pos: [x, y + 0.018, z] },
-    { geo: new THREE.CylinderGeometry(0.038, 0.115, 0.44, 10), color: '#f97316', pos: [x, y + 0.256, z] },
-    { geo: new THREE.CylinderGeometry(0.068, 0.082, 0.075, 10), color: '#f8fafc', pos: [x, y + 0.295, z] },
-    { geo: new THREE.CylinderGeometry(0.052, 0.062, 0.052, 10), color: '#f8fafc', pos: [x, y + 0.39, z] }
+    { geo: new THREE.BoxGeometry(0.28, 0.036, 0.28), color: '#2b2d30', pos: [x, y + 0.018, z] },
+    { geo: new THREE.CylinderGeometry(0.038, 0.115, 0.44, 10), color: '#df6828', pos: [x, y + 0.256, z] },
+    { geo: new THREE.CylinderGeometry(0.068, 0.082, 0.075, 10), color: '#ece6d9', pos: [x, y + 0.295, z] },
+    { geo: new THREE.CylinderGeometry(0.052, 0.062, 0.052, 10), color: '#ece6d9', pos: [x, y + 0.39, z] }
   );
 }
 
@@ -115,7 +115,7 @@ function buildStaticPropsGeo(
     { geo: new THREE.BoxGeometry(0.12, 0.095, 0.72), color: '#7c5733', pos: [px, slabY + 0.048, pz] },
     { geo: new THREE.BoxGeometry(0.12, 0.095, 0.72), color: '#7c5733', pos: [px + 0.48, slabY + 0.048, pz] }
   );
-  const brickColors = ['#b84b2c', '#a94225', '#c55836'];
+  const brickColors = ['#ad4e32', '#9e452a', '#b65b3c'];
   for (let row = 0; row < 4; row += 1) {
     for (let i = 0; i < 4; i += 1) {
       const bx = px - 0.36 + i * 0.24;
@@ -150,9 +150,9 @@ function buildStaticPropsGeo(
   const sx = -2.35;
   const sz = frontZ + 0.88;
   parts.push(
-    { geo: new THREE.BoxGeometry(0.32, 0.58, 0.025), color: '#facc15', pos: [sx, slabY + 0.28, sz + 0.09], rot: [-0.22, 0.25, 0] },
-    { geo: new THREE.BoxGeometry(0.32, 0.58, 0.025), color: '#eab308', pos: [sx, slabY + 0.28, sz - 0.09], rot: [0.22, 0.25, 0] },
-    { geo: new THREE.CylinderGeometry(0.08, 0.08, 0.03, 3), color: '#111827', pos: [sx, slabY + 0.36, sz + 0.082], rot: [Math.PI * 0.5 - 0.22, 0.25, 0] }
+    { geo: new THREE.BoxGeometry(0.32, 0.58, 0.025), color: '#d6aa30', pos: [sx, slabY + 0.28, sz + 0.09], rot: [-0.22, 0.25, 0] },
+    { geo: new THREE.BoxGeometry(0.32, 0.58, 0.025), color: '#c49728', pos: [sx, slabY + 0.28, sz - 0.09], rot: [0.22, 0.25, 0] },
+    { geo: new THREE.CylinderGeometry(0.08, 0.08, 0.03, 3), color: '#24292e', pos: [sx, slabY + 0.36, sz + 0.082], rot: [Math.PI * 0.5 - 0.22, 0.25, 0] }
   );
 
   // 5. Steel wheelbarrow filled with grey mortar & bricks (right edge: x = 5.45)
@@ -161,10 +161,10 @@ function buildStaticPropsGeo(
   const wyaw = -0.35;
   parts.push(
     // Wheel
-    { geo: new THREE.CylinderGeometry(0.18, 0.18, 0.075, 12), color: '#1f2937', pos: [wx - 0.36, slabY + 0.18, wz], rot: [Math.PI * 0.5, wyaw, 0] },
+    { geo: new THREE.CylinderGeometry(0.18, 0.18, 0.075, 12), color: '#2b2d30', pos: [wx - 0.36, slabY + 0.18, wz], rot: [Math.PI * 0.5, wyaw, 0] },
     // Steel tray + wet mortar heap
-    { geo: new THREE.BoxGeometry(0.72, 0.28, 0.50), color: '#eab308', pos: [wx, slabY + 0.40, wz], rot: [0, wyaw, -0.08] },
-    { geo: new THREE.SphereGeometry(0.24, 8, 6), color: '#8b9094', pos: [wx, slabY + 0.52, wz], scale: [1.3, 0.45, 0.9] },
+    { geo: new THREE.BoxGeometry(0.72, 0.28, 0.50), color: '#cf9e2e', pos: [wx, slabY + 0.40, wz], rot: [0, wyaw, -0.08] },
+    { geo: new THREE.SphereGeometry(0.24, 8, 6), color: '#949087', pos: [wx, slabY + 0.52, wz], scale: [1.3, 0.45, 0.9] },
     // Wooden handles & legs
     { geo: new THREE.CylinderGeometry(0.018, 0.018, 0.95, 6), color: '#78502c', pos: [wx + 0.36, slabY + 0.38, wz + 0.16], rot: [0, wyaw, Math.PI * 0.42] },
     { geo: new THREE.CylinderGeometry(0.018, 0.018, 0.95, 6), color: '#78502c', pos: [wx + 0.36, slabY + 0.38, wz - 0.16], rot: [0, wyaw, Math.PI * 0.42] },
@@ -172,8 +172,8 @@ function buildStaticPropsGeo(
     { geo: new THREE.BoxGeometry(0.04, 0.32, 0.04), color: '#475569', pos: [wx + 0.25, slabY + 0.16, wz - 0.16] }
   );
 
-  // 6. Leaning aluminum extension ladder at far-left concrete bay (x = -4.55)
-  const lx = -4.55;
+  // 6. Leaning aluminum extension ladder positioned on the intact left concrete pier (x = -5.12)
+  const lx = -5.12;
   const lz = frontZ + 0.42;
   parts.push(
     { geo: new THREE.BoxGeometry(0.042, 3.25, 0.06), color: '#cbd5e1', pos: [lx - 0.22, slabY + 1.56, lz], rot: [-0.22, 0, 0] },
@@ -200,7 +200,7 @@ function buildStaticPropsGeo(
     { geo: new THREE.BoxGeometry(0.055, 0.68, 0.055), color: '#475569', pos: [mx + 0.22, slabY + 0.56, mz - 0.22] },
     { geo: new THREE.BoxGeometry(0.055, 0.68, 0.055), color: '#475569', pos: [mx + 0.22, slabY + 0.56, mz + 0.22] },
     { geo: new THREE.BoxGeometry(0.56, 0.05, 0.50), color: '#334155', pos: [mx + 0.0, slabY + 0.66, mz], rot: [0, 0, 0.55] },
-    { geo: new THREE.BoxGeometry(0.28, 0.34, 0.32), color: '#ea580c', pos: [mx + 0.36, slabY + 0.52, mz] }
+    { geo: new THREE.BoxGeometry(0.28, 0.34, 0.32), color: '#d46a2c', pos: [mx + 0.36, slabY + 0.52, mz] }
   );
 
   // 8. Twin-head halogen tripod work floodlight (right slab edge: x = 7.45)
@@ -236,8 +236,8 @@ function buildStaticPropsGeo(
 function buildMixerDrumGeo(greyMode: boolean): THREE.BufferGeometry {
   return mergeColoredParts(
     [
-      { geo: new THREE.CylinderGeometry(0.32, 0.28, 0.42, 12), color: '#f59e0b', pos: [0, 0, 0] },
-      { geo: new THREE.CylinderGeometry(0.22, 0.32, 0.28, 12), color: '#ea580c', pos: [0, 0.34, 0] },
+      { geo: new THREE.CylinderGeometry(0.32, 0.28, 0.42, 12), color: '#d69e2e', pos: [0, 0, 0] },
+      { geo: new THREE.CylinderGeometry(0.22, 0.32, 0.28, 12), color: '#d46a2c', pos: [0, 0.34, 0] },
       { geo: new THREE.CylinderGeometry(0.18, 0.18, 0.06, 10), color: '#1f2937', pos: [0, 0.47, 0] },
       // External mixing flange ribs
       { geo: new THREE.BoxGeometry(0.68, 0.05, 0.05), color: '#cbd5e1', pos: [0, -0.02, 0] },
@@ -266,7 +266,7 @@ function buildCautionTapeGeo(
       const sag = Math.sin(u * Math.PI) * 0.075;
       parts.push({
         geo: new THREE.BoxGeometry(step * 1.02, 0.052, 0.012),
-        color: i % 2 === 0 ? '#dc2626' : '#f8fafc',
+        color: i % 2 === 0 ? '#be3632' : '#ece6d9',
         pos: [cx, slabY + 0.60 - sag, frontZ + 1.04],
       });
     }

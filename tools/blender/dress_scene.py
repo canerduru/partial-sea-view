@@ -51,9 +51,9 @@ PAL = {
     "acg": "#4a5055",
     "rebar": "#5e3221",
     "white": "#eceae4",
-    "blue": "#28527f",
+    "blue": "#3d7fc2",
     "terra": "#a9583a",
-    "bract": "#c81d6c",
+    "bract": "#d92478",
     "leaf": "#3d6b2e",
     "cyp": "#2b4a2b",
     "sand": "#dcc79a",
@@ -698,7 +698,8 @@ balconies.to_object("HOTEL_balconies")
 # ---------------------------------------------------------------------------
 fg_wall = MultiMeshBuilder()
 fg_wall.add_box((-1.62, 0.0, -1.72), (0.50, 3.20, 0.50), "white", CM)
-fg_wall.add_box((0.0, -1.00, -1.72), (4.20, 0.30, 0.62), "white", CM)
+fg_wall.add_box((0.0, -1.24, -1.72), (4.20, 0.34, 0.62), "white", CM)
+fg_wall.add_box((0.0, -1.06, -1.72), (4.20, 0.045, 0.66), "tile", CM)
 fg_wall.to_object("BALCONY_wall")
 
 shutter = MultiMeshBuilder()
@@ -757,21 +758,21 @@ def add_petal_cam(R: Matrix, p_cam: Vector, L: float, W: float, cup: float, mat:
 
 
 stems_cam: list[list[Vector]] = []
-for _ in range(16):
+for _ in range(20):
     ang = random.uniform(0.0, math.tau)
     q = [pot_center_cam + Vector((0.0, 0.075, 0.0))]
-    d = Vector((math.cos(ang) * 0.42 - 0.16, 1.15, math.sin(ang) * 0.32)).normalized()
+    d = Vector((math.cos(ang) * 0.44 - 0.14, 1.18, math.sin(ang) * 0.34)).normalized()
     for _s in range(5):
-        nxt = clamp_cam_pt(q[-1] + d * 0.095)
+        nxt = clamp_cam_pt(q[-1] + d * 0.10)
         q.append(nxt)
-        d = (d + Vector((-0.08 + math.cos(ang) * 0.08, -0.06, math.sin(ang) * 0.06)) + Vector((random.uniform(-0.14, 0.10), random.uniform(-0.10, 0.10), random.uniform(-0.10, 0.10)))).normalized()
+        d = (d + Vector((-0.08 + math.cos(ang) * 0.08, -0.05, math.sin(ang) * 0.06)) + Vector((random.uniform(-0.14, 0.10), random.uniform(-0.10, 0.10), random.uniform(-0.10, 0.10)))).normalized()
     stems_cam.append(q)
     for k in range(len(q) - 1):
         plant.add_cylinder(CM @ q[k], CM @ q[k + 1], 0.0045, "leaf", segments=5)
 
 for q in stems_cam:
     for s_idx in range(1, len(q)):
-        for _ in range(5):
+        for _ in range(6):
             p_c = clamp_cam_pt(
                 q[s_idx].lerp(q[s_idx - 1], random.random())
                 + Vector((random.gauss(0, 0.022), random.gauss(0, 0.022), random.gauss(0, 0.018)))
@@ -1078,63 +1079,126 @@ for dx, dy, ds in ((95.0, 330.0, 3.2), (210.0, 520.0, 3.4), (16.0, 620.0, 3.4)):
 distant.to_object("BOATS_distant")
 
 # ---------------------------------------------------------------------------
-# 5. HAMMER_model (local origin, head centered at Z=0.57 -> Y=0.57 in Three.js)
+# 5. HAMMER_model, SLEDGE_model, JACK_model (shared sculpted gloved hand rig)
 # ---------------------------------------------------------------------------
-hammer = MultiMeshBuilder()
-# Turned hardwood handle.
-hammer.add_cylinder((0.0, 0.0, -0.26), (0.0, 0.0, 0.62), 0.020, "wood", segments=16, r2=0.022)
-# Chamfered octagonal steel head centered at (0, 0, 0.57).
-prof = (
-    (-0.135, 0.039),
-    (-0.126, 0.048),
-    (-0.085, 0.048),
-    (-0.070, 0.041),
-    (0.070, 0.041),
-    (0.085, 0.048),
-    (0.126, 0.048),
-    (0.135, 0.039),
-)
-n_h = 8
-rings_h = []
-for px, pr in prof:
-    ring = []
-    for i in range(n_h):
-        ang = (i + 0.5) / n_h * math.tau
-        ring.append((px, math.cos(ang) * pr * 1.08, 0.57 + math.sin(ang) * pr * 1.08))
-    rings_h.append(ring)
-for j in range(len(rings_h) - 1):
+def add_gloved_hand(
+    builder: MultiMeshBuilder,
+    offset: tuple[float, float, float] = (0.0, 0.0, 0.0),
+    mirror_x: bool = False,
+    scale: float = 1.0,
+    include_sleeve: bool = True,
+) -> None:
+    ox, oy, oz = offset
+    sx = -1.0 if mirror_x else 1.0
+
+    def pt(x: float, y: float, z: float) -> tuple[float, float, float]:
+        return (ox + x * sx * scale, oy + y * scale, oz + z * scale)
+
+    for i, fw in enumerate((0.0205, 0.022, 0.022, 0.019)):
+        fz = -0.105 + i * 0.041
+        pts = (
+            pt(0.058, 0.030, fz),
+            pt(0.056, -0.022, fz + 0.002),
+            pt(0.020, -0.050, fz + 0.004),
+            pt(-0.030, -0.045, fz + 0.004),
+            pt(-0.044, -0.012, fz),
+        )
+        for a, b in zip(pts, pts[1:]):
+            builder.add_capsule(a, b, fw * scale, fw * 0.96 * scale, "glove", u_seg=10, v_seg=5)
+    builder.add_capsule(pt(0.052, 0.035, -0.030), pt(0.020, -0.038, 0.070), 0.022 * scale, 0.020 * scale, "glove", u_seg=10, v_seg=5)
+    builder.add_capsule(pt(0.020, -0.038, 0.070), pt(-0.030, -0.045, 0.085), 0.020 * scale, 0.017 * scale, "glove", u_seg=10, v_seg=5)
+    builder.add_capsule(pt(0.066, 0.030, -0.110), pt(0.066, 0.030, 0.030), 0.040 * scale, 0.036 * scale, "glove", u_seg=10, v_seg=6)
+    builder.add_capsule(pt(0.070, 0.045, -0.100), pt(0.130, 0.090, -0.250), 0.048 * scale, 0.045 * scale, "glove", u_seg=10, v_seg=6)
+    builder.add_capsule(pt(0.128, 0.088, -0.245), pt(0.160, 0.112, -0.320), 0.052 * scale, 0.058 * scale, "glove2", u_seg=10, v_seg=6)
+    if include_sleeve:
+        builder.add_capsule(pt(0.170, 0.120, -0.340), pt(0.360, 0.260, -0.900), 0.058 * scale, 0.075 * scale, "sleeve", u_seg=10, v_seg=6)
+
+
+def add_octagonal_head(
+    builder: MultiMeshBuilder,
+    center_z: float,
+    prof: tuple[tuple[float, float], ...],
+    y_squash: float = 1.08,
+) -> None:
+    n_h = 8
+    rings_h = []
+    for px, pr in prof:
+        ring = []
+        for i in range(n_h):
+            ang = (i + 0.5) / n_h * math.tau
+            ring.append((px, math.cos(ang) * pr * y_squash, center_z + math.sin(ang) * pr * y_squash))
+        rings_h.append(ring)
+    for j in range(len(rings_h) - 1):
+        for i in range(n_h):
+            i2 = (i + 1) % n_h
+            builder.add_quad(rings_h[j][i], rings_h[j][i2], rings_h[j + 1][i2], rings_h[j + 1][i], "steel", smooth=True)
+    left_c = (prof[0][0], 0.0, center_z)
+    right_c = (prof[-1][0], 0.0, center_z)
     for i in range(n_h):
         i2 = (i + 1) % n_h
-        hammer.add_quad(rings_h[j][i], rings_h[j][i2], rings_h[j + 1][i2], rings_h[j + 1][i], "steel", smooth=True)
-# End caps as triangular fans.
-left_c = (-0.135, 0.0, 0.57)
-right_c = (0.135, 0.0, 0.57)
-for i in range(n_h):
-    i2 = (i + 1) % n_h
-    hammer.add_tri(left_c, rings_h[0][i2], rings_h[0][i], "steel", smooth=False)
-    hammer.add_tri(right_c, rings_h[-1][i], rings_h[-1][i2], "steel", smooth=False)
+        builder.add_tri(left_c, rings_h[0][i2], rings_h[0][i], "steel", smooth=False)
+        builder.add_tri(right_c, rings_h[-1][i], rings_h[-1][i2], "steel", smooth=False)
 
-# Refined leather work glove gripping the handle + cuff + work sleeve.
-for i, fw in enumerate((0.0205, 0.022, 0.022, 0.019)):
-    fz = -0.105 + i * 0.041
-    pts = (
-        (0.058, 0.030, fz),
-        (0.056, -0.022, fz + 0.002),
-        (0.020, -0.050, fz + 0.004),
-        (-0.030, -0.045, fz + 0.004),
-        (-0.044, -0.012, fz),
-    )
-    for a, b in zip(pts, pts[1:]):
-        hammer.add_capsule(a, b, fw, fw * 0.96, "glove", u_seg=10, v_seg=5)
-hammer.add_capsule((0.052, 0.035, -0.030), (0.020, -0.038, 0.070), 0.022, 0.020, "glove", u_seg=10, v_seg=5)
-hammer.add_capsule((0.020, -0.038, 0.070), (-0.030, -0.045, 0.085), 0.020, 0.017, "glove", u_seg=10, v_seg=5)
-hammer.add_capsule((0.066, 0.030, -0.110), (0.066, 0.030, 0.030), 0.040, 0.036, "glove", u_seg=10, v_seg=6)
-hammer.add_capsule((0.070, 0.045, -0.100), (0.130, 0.090, -0.250), 0.048, 0.045, "glove", u_seg=10, v_seg=6)
-hammer.add_capsule((0.128, 0.088, -0.245), (0.160, 0.112, -0.320), 0.052, 0.058, "glove2", u_seg=10, v_seg=6)
-hammer.add_capsule((0.170, 0.120, -0.340), (0.360, 0.260, -0.900), 0.058, 0.075, "sleeve", u_seg=10, v_seg=6)
 
+hammer = MultiMeshBuilder()
+hammer.add_cylinder((0.0, 0.0, -0.26), (0.0, 0.0, 0.62), 0.020, "wood", segments=16, r2=0.022)
+add_octagonal_head(
+    hammer,
+    0.57,
+    (
+        (-0.135, 0.039),
+        (-0.126, 0.048),
+        (-0.085, 0.048),
+        (-0.070, 0.041),
+        (0.070, 0.041),
+        (0.085, 0.048),
+        (0.126, 0.048),
+        (0.135, 0.039),
+    ),
+)
+add_gloved_hand(hammer, offset=(0.0, 0.0, 0.0), scale=1.0, include_sleeve=True)
 hammer_obj = hammer.to_object("HAMMER_model")
 hammer_obj.location = (0.0, 0.0, 0.0)
+
+# SLEDGE_model: head centered at Blender (0, 0, 0.72) -> Three.js (0, 0.72, 0).
+sledge = MultiMeshBuilder()
+sledge.add_cylinder((0.0, 0.0, -0.32), (0.0, 0.0, 0.79), 0.024, "wood", segments=16, r2=0.027)
+# Subtle rubber collar guard below sledge head.
+sledge.add_cylinder((0.0, 0.0, 0.56), (0.0, 0.0, 0.65), 0.030, "glove2", segments=12, r2=0.032)
+add_octagonal_head(
+    sledge,
+    0.72,
+    (
+        (-0.175, 0.056),
+        (-0.160, 0.072),
+        (-0.110, 0.074),
+        (-0.085, 0.066),
+        (0.085, 0.066),
+        (0.110, 0.074),
+        (0.160, 0.072),
+        (0.175, 0.056),
+    ),
+    y_squash=1.06,
+)
+add_gloved_hand(sledge, offset=(0.0, 0.0, -0.02), scale=1.08, include_sleeve=True)
+sledge_obj = sledge.to_object("SLEDGE_model")
+sledge_obj.location = (0.0, 0.0, 0.0)
+
+# JACK_model: chisel tip at Blender (0, 0.34, 0.56) -> Three.js (0, 0.56, -0.34).
+jack = MultiMeshBuilder()
+# Industrial ochre/amber motor body + dark steel nosecone & grip collar.
+jack.add_cylinder((0.0, 0.0, 0.08), (0.0, 0.0, 0.58), 0.070, "t1", segments=14, r2=0.076)
+jack.add_cylinder((0.0, 0.0, 0.00), (0.0, 0.0, 0.12), 0.052, "glove2", segments=12, r2=0.060)
+jack.add_cylinder((0.0, -0.04, 0.56), (0.0, 0.08, 0.56), 0.058, "steel", segments=12, r2=0.044)
+# Heavy pointed steel chisel extending along Blender +Y (Three.js -Z).
+jack.add_cylinder((0.0, 0.07, 0.56), (0.0, 0.34, 0.56), 0.022, "steel", segments=8, r2=0.008)
+# Twin T-handles + compact symmetric sculpted leather-gloved grips (both with sleeves).
+jack.add_cylinder((-0.24, -0.04, 0.62), (0.24, -0.04, 0.62), 0.020, "glove2", segments=10)
+jack.add_box((0.0, -0.02, 0.59), (0.14, 0.08, 0.07), "dark")
+add_gloved_hand(jack, offset=(0.17, -0.04, 0.62), mirror_x=False, scale=0.66, include_sleeve=True)
+add_gloved_hand(jack, offset=(-0.17, -0.04, 0.62), mirror_x=True, scale=0.66, include_sleeve=True)
+jack_obj = jack.to_object("JACK_model")
+jack_obj.location = (0.0, 0.0, 0.0)
 
 # ---------------------------------------------------------------------------
 # 6. ANCHOR_* empties (exact match to docs/LAYOUT.md)

@@ -138,9 +138,24 @@ After tuning pass 2 (`CELL_HP 3/5/13/18`, `CELL_SCRAP 2/3/8/10`, costs `160/380/
     - `npm run test:e2e`: `12/12` PASS (`2.2m`, `0` console errors, `0` warnings; `[hammer-check] dist=7.6px`; added mobile 5-slot zero-clipping & `.perf-overlay` non-overlap checks + `Escape` settings popover test).
     - Visually inspected: `m5-dressed-0pct.png`, `m5-dressed-35pct.png`, `m2-100pct.png`, `m2-ending.png`, `m5-dressed-mobile.png`, `m2-mobile.png`, `m3-consent.png`.
 
+- **Audit Faz 3 (3D art jump toward `target-look.png` & dynamic Aegean wave audio):**
+  - Rebuilt `public/assets/scene.glb` via `tools/blender/dress_scene.py` (`53,082` tris, `2,758.0 kB` raw, 0 warnings):
+    - Added sculpted leather-gloved `SLEDGE_model` (replaced yellow sphere hand) and symmetric two-handed sleeved gloved `JACK_model` with exact tool-tip alignments (`(0, 0.72, 0)` and `(0, 0.56, -0.34)`).
+    - Brightened `BALCONY_shutter` to sunlit Aegean blue (`#3d7fc2`), enriched bougainvillea (`20` stems, brighter `#d92478` bracts), and added a smooth terracotta balcony coping lip (`tile`) replacing the blank grey portrait bottom void on `390×844` mobile.
+  - Upgraded `src/render/wallMesh.ts` (compact `mesh.count` per variant): flush intact plaster variant (`0`) eliminates waffle grid seams; variants `1..4` render 3-course staggered jagged masonry clusters on cracked & frontier cells (`0` extra draw calls). Added exposed bent rusty rebar whiskers on broken concrete edges (`+1` draw call) and a growing vertex-colored balcony rubble mound (`+1` draw call).
+  - Updated `src/render/shaders/surface.ts`: added `objectSpace` mode for camera-mounted tools (zero texture swimming), staggered brick mortar courses, and softer lime-plaster terracotta undertones.
+  - Polished `src/render/siteProps.ts` (moved leaning ladder onto intact left concrete pier `x = -5.12` and dust-weathered bright toy props) and wired GLB `SLEDGE_model` / `JACK_model` + jackhammer idle vibration in `src/render/renderer.ts`.
+  - Added dynamic Web Audio Aegean waves/breeze ambient swell tied to `seaViewPercent` (`0%` → `100%`, muted instantaneously via `masterGain`) plus hollow brick knock & rebar ping layers in `src/audio/index.ts`.
+  - **Verified**:
+    - `npm run typecheck`: PASS (`0` errors).
+    - `npm test`: PASS (`33/33` Vitest tests).
+    - `npm run release:all`: `AUDIT PASS` on `web` (`critical_gz=2.40 MiB`), `itch` (`3.14 MiB` zip), and `crazygames` (`3.14 MiB` zip).
+    - `npm run test:e2e`: `12/12` full suite PASS + `4/4` post-polish visual rerun PASS (`0` console errors, `0` warnings; `[hammer-check] dist=6.3px`).
+    - Budgets (headless Chromium): desktop `0%` `102,996` tris / **`72` draw calls**, desktop `35%` `101,892` tris / **`81` draw calls** (`<= 350k / 150`); mobile `390×844` `88,233` tris / **`70` draw calls** (`<= 150k / 80`).
+    - Visually inspected: `m5-dressed-0pct.png`, `m5-dressed-35pct.png`, `m2-50pct.png`, `m2-100pct.png`, `m5-dressed-mobile.png`, `m6-clip-mid.png`.
+
 ## Next
-- **Faz 3 (after Caner OK):** 3D art jump (gloved sledgehammer/jackhammer hands, jagged multi-brick wall variants, organic plaster wear, bent rebar, rising rubble pile, warmer foreground & mobile portrait framing, dynamic Aegean waves/breeze audio).
-- **Faz 4:** Economy rebalancing, 3-tier auto-quality, `?workers=1` patch/draw-call fixes, new gulet-centered `og-image.png` & `?clip=1`, modular cleanup, WebKit E2E.
+- **Faz 4 (after Caner OK):** Economy rebalancing (fix `12.2k / 1.055` scrap inflation), 3-tier auto-quality (`high`/`medium`/`low`), `?workers=1` patch support/day-start/overlap/mobile draw-call fixes, new gulet-centered `og-image.png` & explosive `?clip=1`, modular cleanup (`toolsMesh.ts`, `mergeColoredParts.ts`, `privacy.html`, `CREDITS.md`, WebKit E2E config).
 - Real-device `?perf` FPS check by Caner on Mac (`60 fps`) and phone (`30 fps`) and live publishing per `docs/RELEASE.md`.
 
 ## Known Problems

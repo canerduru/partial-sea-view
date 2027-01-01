@@ -302,6 +302,8 @@ const KNOWN_SCENE_OBJECTS = new Set<string>([
   'GULET_hull',
   'BOATS_distant',
   'HAMMER_model',
+  'SLEDGE_model',
+  'JACK_model',
 ]);
 
 export async function createSceneRenderer(
@@ -421,7 +423,11 @@ export async function createSceneRenderer(
         node.material = seaShader.material;
       } else {
         const hasVCol = Boolean(node.geometry.attributes.color);
-        const cacheKey = `${matName}:${hasVCol ? 'vc' : 'nc'}`;
+        const isTool =
+          logicalName === 'HAMMER_model' ||
+          logicalName === 'SLEDGE_model' ||
+          logicalName === 'JACK_model';
+        const cacheKey = `${matName}:${hasVCol ? 'vc' : 'nc'}:${isTool ? 'os' : 'ws'}`;
         let cached = materialCache.get(cacheKey);
         if (!cached) {
           const spec = GLB_MATERIAL_SPECS[matName];
@@ -443,7 +449,8 @@ export async function createSceneRenderer(
                   logicalName === 'BOATS_distant' ||
                   logicalName === 'GULET_hull'
               ),
-              hasVCol
+              hasVCol,
+              isTool
             );
           } else {
             cached = new THREE.MeshStandardMaterial({
@@ -511,9 +518,24 @@ export async function createSceneRenderer(
   hammerModel.rotation.set(0, 0, 0);
   hammerModel.scale.set(1, 1, 1);
 
-  const sledgeModel = createSledgehammerMesh(dressed, isMobile);
+  const glbSledge = dressed ? root.getObjectByName('SLEDGE_model') : null;
+  const sledgeIsProcedural = !glbSledge;
+  const sledgeModel: THREE.Object3D =
+    glbSledge ?? createSledgehammerMesh(dressed, isMobile);
+  sledgeModel.removeFromParent();
+  sledgeModel.position.set(0, 0, 0);
+  sledgeModel.rotation.set(0, 0, 0);
+  sledgeModel.scale.set(1, 1, 1);
   sledgeModel.visible = false;
-  const jackModel = createJackhammerMesh(dressed, isMobile);
+
+  const glbJack = dressed ? root.getObjectByName('JACK_model') : null;
+  const jackIsProcedural = !glbJack;
+  const jackModel: THREE.Object3D =
+    glbJack ?? createJackhammerMesh(dressed, isMobile);
+  jackModel.removeFromParent();
+  jackModel.position.set(0, 0, 0);
+  jackModel.rotation.set(0, 0, 0);
+  jackModel.scale.set(1, 1, 1);
   jackModel.visible = false;
 
   hammerRig.add(hammerModel);
@@ -1136,8 +1158,10 @@ export async function createSceneRenderer(
         easeOut
       );
     } else {
+      const idleVib =
+        currentToolId === 'jackhammer' && !eveningMode ? 0.0025 : 0;
       hammerRig.position.set(
-        hammerRestPos.x,
+        hammerRestPos.x + (Math.random() * 2 - 1) * idleVib,
         hammerRestPos.y + Math.sin(elapsed * 2.1) * 0.012,
         hammerRestPos.z
       );
@@ -1313,9 +1337,21 @@ export async function createSceneRenderer(
     workersMesh?.dispose();
     skyDome?.dispose();
     seaShader?.dispose();
-    disposeObjectResources(sledgeModel);
-    disposeObjectResources(jackModel);
     disposeObjectResources(teaGlass);
+    if (sledgeIsProcedural) {
+      disposeObjectResources(sledgeModel);
+    } else {
+      sledgeModel.traverse((node) => {
+        if (node instanceof THREE.Mesh) node.geometry.dispose();
+      });
+    }
+    if (jackIsProcedural) {
+      disposeObjectResources(jackModel);
+    } else {
+      jackModel.traverse((node) => {
+        if (node instanceof THREE.Mesh) node.geometry.dispose();
+      });
+    }
     for (const mat of materialCache.values()) {
       mat.dispose();
     }

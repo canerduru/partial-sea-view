@@ -11,6 +11,7 @@ export interface AudioController {
   unlock(): void;
   isMuted(): boolean;
   setMuted(muted: boolean): void;
+  setSeaViewPercent(percent: number): void;
   playImpact(toolId: ToolId, material: CellMaterial, isWeakSpot: boolean): void;
   playCollapse(chunkCount: number): void;
   playSurprise(kind: 'styrofoam' | 'copper_pipe'): void;
@@ -32,7 +33,47 @@ export function createAudioController(options: AudioOptions = {}): AudioControll
   let ctx: AudioContext | null = null;
   let masterGain: GainNode | null = null;
   let noiseBuffer: AudioBuffer | null = null;
+  let ambientSource: AudioBufferSourceNode | null = null;
+  let ambientLfo: OscillatorNode | null = null;
+  let ambientGain: GainNode | null = null;
+  let currentSeaViewPct = 0;
   let lastPriceTickMs = 0;
+
+  function setupAmbientWaves(context: AudioContext, buffer: AudioBuffer): void {
+    if (ambientSource || !masterGain) {
+      return;
+    }
+    try {
+      const src = context.createBufferSource();
+      src.buffer = buffer;
+      src.loop = true;
+
+      const filter = context.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.value = 260;
+      filter.Q.value = 0.7;
+
+      const lfo = context.createOscillator();
+      const lfoGain = context.createGain();
+      lfo.type = 'sine';
+      lfo.frequency.value = 0.14;
+      lfoGain.gain.value = 120;
+      lfo.connect(lfoGain).connect(filter.frequency);
+
+      const g = context.createGain();
+      g.gain.value = (currentSeaViewPct / 100) * 0.048;
+
+      src.connect(filter).connect(g).connect(masterGain);
+      src.start();
+      lfo.start();
+
+      ambientSource = src;
+      ambientLfo = lfo;
+      ambientGain = g;
+    } catch {
+      // Safe to skip ambient bed on restricted audio hosts.
+    }
+  }
 
   function ensureContext(): AudioContext | null {
     if (muted || typeof window === 'undefined') {
@@ -61,7 +102,7 @@ export function createAudioController(options: AudioOptions = {}): AudioControll
       });
     }
     if (!noiseBuffer && ctx) {
-      const length = Math.floor(ctx.sampleRate * 0.6);
+      const length = Math.floor(ctx.sampleRate * 1.5);
       const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
       const data = buffer.getChannelData(0);
       for (let i = 0; i < length; i += 1) {
@@ -69,7 +110,18 @@ export function createAudioController(options: AudioOptions = {}): AudioControll
       }
       noiseBuffer = buffer;
     }
+    if (ctx && noiseBuffer) {
+      setupAmbientWaves(ctx, noiseBuffer);
+    }
     return ctx;
+  }
+
+  function setSeaViewPercent(percent: number): void {
+    currentSeaViewPct = Math.max(0, Math.min(100, percent));
+    if (ctx && ambientGain) {
+      const target = (currentSeaViewPct / 100) * 0.048;
+      ambientGain.gain.setTargetAtTime(target, ctx.currentTime, 0.28);
+    }
   }
 
   function getOutputNode(context: AudioContext): AudioNode {
@@ -160,21 +212,25 @@ export function createAudioController(options: AudioOptions = {}): AudioControll
     noise.connect(filter).connect(noiseGain).connect(getOutputNode(context));
     noise.start(now, Math.random() * 0.25, 0.22);
 
-    // Layer 3: Crisp ring for weak spots or concrete/rebar hits.
-    if (isWeakSpot || isConcrete) {
+    // Layer 3: Crisp ring for weak spots, hollow ceramic knock for bricks, or rebar ping for concrete.
+    const isBrick = material === 'plaster_brick' || material === 'bare_brick' || material === 'patch_brick';
+    if (isWeakSpot || isConcrete || isBrick) {
       const ring = context.createOscillator();
       const ringGain = context.createGain();
-      ring.type = 'sine';
-      const ringFreq = (isWeakSpot ? 780 : 520) * pitchJitter;
+      ring.type = isBrick && !isWeakSpot ? 'triangle' : 'sine';
+      const ringFreq = (isWeakSpot ? 780 : isConcrete ? 560 : 390) * pitchJitter;
       ring.frequency.setValueAtTime(ringFreq, now);
       ring.frequency.exponentialRampToValueAtTime(
-        ringFreq * 0.85,
-        now + (isWeakSpot ? 0.18 : 0.09)
+        ringFreq * (isConcrete ? 0.92 : 0.72),
+        now + (isWeakSpot ? 0.18 : isConcrete ? 0.11 : 0.065)
       );
-      ringGain.gain.setValueAtTime(isWeakSpot ? 0.14 : 0.06, now);
+      ringGain.gain.setValueAtTime(
+        isWeakSpot ? 0.14 : isConcrete ? 0.075 : 0.055,
+        now
+      );
       ringGain.gain.exponentialRampToValueAtTime(
         0.001,
-        now + (isWeakSpot ? 0.2 : 0.1)
+        now + (isWeakSpot ? 0.2 : isConcrete ? 0.12 : 0.07)
       );
       ring.connect(ringGain).connect(getOutputNode(context));
       ring.start(now);
@@ -389,6 +445,21 @@ export function createAudioController(options: AudioOptions = {}): AudioControll
   }
 
   function dispose(): void {
+    try {
+      ambientSource?.stop();
+      ambientSource?.disconnect();
+    } catch {
+      // Ignore stop errors.
+    }
+    try {
+      ambientLfo?.stop();
+      ambientLfo?.disconnect();
+    } catch {
+      // Ignore stop errors.
+    }
+    ambientSource = null;
+    ambientLfo = null;
+    ambientGain = null;
     if (ctx) {
       ctx.close().catch(() => {
         // Ignore close errors.
@@ -403,6 +474,7 @@ export function createAudioController(options: AudioOptions = {}): AudioControll
     unlock,
     isMuted,
     setMuted,
+    setSeaViewPercent,
     playImpact,
     playCollapse,
     playSurprise,

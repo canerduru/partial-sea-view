@@ -1,6 +1,11 @@
 /**
- * Renders the 32x20 breakable wall using 5 pre-broken grey chunk variants
- * via InstancedMesh (5 draw calls total), driven solely by sim WallState.
+ * Breakable 32x20 wall renderer (Faz 3):
+ * - Variant 0: flush intact plaster/slab/column box (12 tris) eliminating grid tile seams.
+ * - Variants 1..4: jagged 3-course staggered masonry clusters (~36–60 tris each) used on
+ *   cracked cells and EVERY frontier cell adjacent to a gone opening (0 extra draw calls!).
+ * - Compact mesh.count per variant so gone cells cost 0 GPU vertices.
+ * - Exposed bent rusty rebar rods protruding from broken structural concrete edges (+1 draw call).
+ * - Growing low-poly rubble mound along the lower balcony ledge (+1 draw call).
  */
 
 import * as THREE from 'three';
@@ -58,6 +63,14 @@ const DRESSED_INTACT_COLORS: Record<CellMaterial, THREE.Color> = {
   column: new THREE.Color('#a39b8e'),
 };
 
+const DRESSED_FRONTIER_COLORS: Record<CellMaterial, THREE.Color> = {
+  plaster_brick: new THREE.Color('#c46842'),
+  bare_brick: new THREE.Color('#9d462b'),
+  patch_brick: new THREE.Color('#d89c79'),
+  concrete_slab: new THREE.Color('#9d9486'),
+  column: new THREE.Color('#8c8478'),
+};
+
 const DRESSED_CRACKED_COLORS: Record<CellMaterial, THREE.Color> = {
   plaster_brick: new THREE.Color('#b5583a'),
   bare_brick: new THREE.Color('#863e28'),
@@ -66,30 +79,126 @@ const DRESSED_CRACKED_COLORS: Record<CellMaterial, THREE.Color> = {
   column: new THREE.Color('#746e66'),
 };
 
-function createBrokenBlockVariant(seed: number): THREE.BufferGeometry {
-  const rng = createRng(seed);
-  // Crisp low-poly masonry block (12 tris/cell) with slight per-variant size/skew.
-  const w = 1.0 + (rng.next() * 2 - 1) * 0.05;
-  const h = 1.0 + (rng.next() * 2 - 1) * 0.05;
-  const d = 0.96 + (rng.next() * 2 - 1) * 0.08;
-  const base = new THREE.BoxGeometry(w, h, d, 1, 1, 1);
-  const pos = base.attributes.position as THREE.BufferAttribute;
+function mergeNonIndexed(geos: THREE.BufferGeometry[]): THREE.BufferGeometry {
+  const positions: number[] = [];
+  const normals: number[] = [];
+  for (const raw of geos) {
+    const g = raw.index ? raw.toNonIndexed() : raw.clone();
+    raw.dispose();
+    if (!g.attributes.normal) {
+      g.computeVertexNormals();
+    }
+    const pos = g.attributes.position as THREE.BufferAttribute;
+    const norm = g.attributes.normal as THREE.BufferAttribute;
+    for (let i = 0; i < pos.count; i += 1) {
+      positions.push(pos.getX(i), pos.getY(i), pos.getZ(i));
+      normals.push(norm.getX(i), norm.getY(i), norm.getZ(i));
+    }
+    g.dispose();
+  }
+  const merged = new THREE.BufferGeometry();
+  merged.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  merged.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  return merged;
+}
 
-  // Slightly taper edges along X/Y per variant without warping front quads diagonally.
-  const topScale = 0.97 + rng.next() * 0.06;
-  const bottomScale = 0.97 + rng.next() * 0.06;
-  for (let i = 0; i < pos.count; i += 1) {
-    const x = pos.getX(i);
-    const y = pos.getY(i);
-    const z = pos.getZ(i);
-    const scaleX = y > 0 ? topScale : bottomScale;
-    pos.setXYZ(i, x * scaleX, y, z);
+function createFlushBlockGeometry(): THREE.BufferGeometry {
+  const base = new THREE.BoxGeometry(1.0, 1.0, 1.0, 1, 1, 1);
+  const nonIndexed = base.toNonIndexed();
+  base.dispose();
+  nonIndexed.computeVertexNormals();
+  return nonIndexed;
+}
+
+/**
+ * Builds a jagged 3-course staggered masonry cluster (36 tris) for torn edges
+ * and cracked bricks so holes look ragged instead of like a flat pixel grid.
+ */
+function createJaggedClusterVariant(seed: number): THREE.BufferGeometry {
+  const rng = createRng(seed);
+  const subBoxes: THREE.BufferGeometry[] = [];
+  const courseH = 1 / 3;
+
+  for (let c = 0; c < 3; c += 1) {
+    const w = 0.88 + rng.next() * 0.34;
+    const h = courseH * (0.94 + rng.next() * 0.16);
+    const d = 0.82 + rng.next() * 0.34;
+    const box = new THREE.BoxGeometry(w, h, d, 1, 1, 1);
+    const xOff = (rng.next() * 2 - 1) * 0.16;
+    const yOff = -0.5 + (c + 0.5) * courseH + (rng.next() * 2 - 1) * 0.025;
+    const zOff = (rng.next() * 2 - 1) * 0.09;
+    box.rotateZ((rng.next() * 2 - 1) * 0.045);
+    box.translate(xOff, yOff, zOff);
+    subBoxes.push(box);
   }
 
-  const faceted = base.toNonIndexed();
-  base.dispose();
+  return mergeNonIndexed(subBoxes);
+}
+
+function createBentRebarGeometry(): THREE.BufferGeometry {
+  const seg1 = new THREE.CylinderGeometry(0.013, 0.014, 0.24, 5);
+  seg1.rotateZ(Math.PI * 0.5);
+  seg1.translate(0.11, 0, 0);
+
+  const seg2 = new THREE.CylinderGeometry(0.012, 0.013, 0.16, 5);
+  seg2.rotateZ(Math.PI * 0.24);
+  seg2.rotateY(0.32);
+  seg2.translate(0.26, 0.05, 0.02);
+
+  return mergeNonIndexed([seg1, seg2]);
+}
+
+function createRubbleMoundGeometry(width: number, dressed: boolean): THREE.BufferGeometry {
+  const segX = 24;
+  const segZ = 5;
+  const depth = 0.92;
+  const geo = new THREE.PlaneGeometry(width, depth, segX, segZ);
+  geo.rotateX(-Math.PI * 0.5);
+
+  const pos = geo.attributes.position as THREE.BufferAttribute;
+  const colors: number[] = [];
+  const rng = createRng(515);
+  const cTerra = new THREE.Color(dressed ? '#ad5636' : '#808080');
+  const cPlaster = new THREE.Color(dressed ? '#cbbba0' : '#9c9c9c');
+  const cConc = new THREE.Color(dressed ? '#8e8679' : '#6c6c6c');
+  const tmp = new THREE.Color();
+
+  for (let i = 0; i < pos.count; i += 1) {
+    const x = pos.getX(i);
+    const z = pos.getZ(i);
+    const u = Math.abs(x) / Math.max(0.001, width * 0.5);
+    const v = Math.abs(z) / Math.max(0.001, depth * 0.5);
+    const edgeFalloff = Math.max(0, 1 - u * u) * Math.max(0, 1 - v * v);
+    const ridge =
+      0.55 +
+      0.32 * Math.sin(x * 1.15 + 0.4) +
+      0.22 * Math.cos(x * 2.4 - 0.8) +
+      (rng.next() - 0.5) * 0.24;
+    const h = Math.max(0, edgeFalloff * ridge);
+    pos.setY(i, h);
+
+    const pick = rng.next();
+    if (pick < 0.48) tmp.copy(cTerra);
+    else if (pick < 0.8) tmp.copy(cPlaster);
+    else tmp.copy(cConc);
+    colors.push(tmp.r, tmp.g, tmp.b);
+  }
+
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  const faceted = geo.toNonIndexed();
+  geo.dispose();
   faceted.computeVertexNormals();
   return faceted;
+}
+
+function isFrontierCell(wall: WallState, cell: WallCell): boolean {
+  const { cols, rows, cells } = wall;
+  const { col, row } = cell;
+  if (col > 0 && cells[row * cols + (col - 1)]?.stage === 'gone') return true;
+  if (col < cols - 1 && cells[row * cols + (col + 1)]?.stage === 'gone') return true;
+  if (row > 0 && cells[(row - 1) * cols + col]?.stage === 'gone') return true;
+  if (row < rows - 1 && cells[(row + 1) * cols + col]?.stage === 'gone') return true;
+  return false;
 }
 
 export interface WallMeshOptions {
@@ -104,6 +213,7 @@ export function createWallMesh(
 ): WallMeshController {
   const { dressed = false, isMobile = false } = options;
   const intactPalette = dressed ? DRESSED_INTACT_COLORS : GREY_INTACT_COLORS;
+  const frontierPalette = dressed ? DRESSED_FRONTIER_COLORS : GREY_INTACT_COLORS;
   const crackedPalette = dressed ? DRESSED_CRACKED_COLORS : GREY_CRACKED_COLORS;
 
   const { cols, rows } = initialWall;
@@ -134,33 +244,65 @@ export function createWallMesh(
   const variantCount = WALL_GRID.variants;
   const variantGeos: THREE.BufferGeometry[] = [];
   const variantMeshes: THREE.InstancedMesh[] = [];
-  const cellInstanceSlot = new Int32Array(initialWall.totalCells);
-  const variantCounts = new Int32Array(variantCount);
-
-  for (const cell of initialWall.cells) {
-    const slot = variantCounts[cell.variant] ?? 0;
-    cellInstanceSlot[cell.index] = slot;
-    variantCounts[cell.variant] = slot + 1;
-  }
 
   for (let v = 0; v < variantCount; v += 1) {
-    const geo = createBrokenBlockVariant(1001 + v * 37);
+    const geo =
+      v === 0
+        ? createFlushBlockGeometry()
+        : createJaggedClusterVariant(1001 + v * 59);
     variantGeos.push(geo);
-    const count = Math.max(1, variantCounts[v] ?? 0);
-    const mesh = new THREE.InstancedMesh(geo, material, count);
+    const mesh = new THREE.InstancedMesh(geo, material, initialWall.totalCells);
     mesh.name = `WALL_variant_${v}`;
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     mesh.frustumCulled = false;
+    mesh.count = 0;
     group.add(mesh);
     variantMeshes.push(mesh);
   }
+
+  // Exposed bent rebar whiskers on broken concrete slab / column edges (+1 draw call).
+  const maxRebars = isMobile ? 48 : 96;
+  const rebarGeo = createBentRebarGeometry();
+  const rebarMat = new THREE.MeshStandardMaterial({
+    color: dressed ? 0x5c2f1f : 0x4b4b4b,
+    roughness: 0.82,
+    metalness: 0.52,
+  });
+  const rebarMesh = new THREE.InstancedMesh(rebarGeo, rebarMat, maxRebars);
+  rebarMesh.name = 'WALL_bent_rebar';
+  rebarMesh.castShadow = false;
+  rebarMesh.receiveShadow = false;
+  rebarMesh.frustumCulled = false;
+  rebarMesh.count = 0;
+  group.add(rebarMesh);
+
+  // Growing balcony rubble pile along the lower slab lip (+1 draw call).
+  const rubbleGeo = createRubbleMoundGeometry(wallWidth * 0.92, dressed);
+  const rubbleMat = new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 0.95,
+    metalness: 0.0,
+  });
+  const rubbleMesh = new THREE.Mesh(rubbleGeo, rubbleMat);
+  rubbleMesh.name = 'WALL_rubble_mound';
+  rubbleMesh.position.set(
+    (bounds.origin.x + bounds.extent.x) * 0.5,
+    bounds.origin.y + 0.045,
+    bounds.extent.z + 0.42
+  );
+  rubbleMesh.scale.set(1, 0.001, 1);
+  rubbleMesh.visible = false;
+  rubbleMesh.castShadow = false;
+  rubbleMesh.receiveShadow = true;
+  group.add(rubbleMesh);
 
   const tempPos = new THREE.Vector3();
   const tempQuat = new THREE.Quaternion();
   const tempScale = new THREE.Vector3();
   const tempMatrix = new THREE.Matrix4();
   const tempEuler = new THREE.Euler();
+  const variantCursors = new Int32Array(variantCount);
 
   function getCellWorldCenter(col: number, row: number): THREE.Vector3 {
     return new THREE.Vector3(
@@ -170,95 +312,154 @@ export function createWallMesh(
     );
   }
 
-  function updateCellInstance(cell: WallCell): boolean {
-    const mesh = variantMeshes[cell.variant];
-    const slot = cellInstanceSlot[cell.index];
-    if (!mesh || slot === undefined) {
-      return false;
-    }
+  function rebuildWall(wall: WallState): void {
+    variantCursors.fill(0);
+    let rebarCount = 0;
 
-    if (cell.stage === 'gone') {
-      tempMatrix.makeScale(0, 0, 0);
+    for (const cell of wall.cells) {
+      if (cell.stage === 'gone') {
+        continue;
+      }
+
+      const isStructural =
+        cell.material === 'concrete_slab' || cell.material === 'column';
+      const frontier = isFrontierCell(wall, cell);
+      const isCracked = cell.stage === 'cracked';
+      const useJagged = (isCracked || frontier) && !isStructural;
+      const variantIdx = useJagged
+        ? 1 + (cell.variant % (variantCount - 1))
+        : 0;
+
+      const mesh = variantMeshes[variantIdx]!;
+      const slot = variantCursors[variantIdx]!;
+      variantCursors[variantIdx] = slot + 1;
+
+      const baseDepth = isStructural
+        ? WALL_GRID.structuralCellDepth
+        : WALL_GRID.cellDepth;
+      const stageDepth = isCracked ? 0.88 : 1.0;
+
+      // Flush interior cells sit cleanly aligned without waffle shadow seams.
+      const jx = useJagged ? cell.jitterX : 0;
+      const jy = useJagged ? cell.jitterY : 0;
+      const jz = isStructural ? 0 : useJagged ? cell.jitterZ : cell.jitterZ * 0.25;
+
+      tempPos.set(
+        bounds.origin.x + (cell.col + 0.5) * cellWidth + jx,
+        bounds.origin.y + (cell.row + 0.5) * cellHeight + jy,
+        planeZ + jz + (isCracked ? -0.04 : 0)
+      );
+
+      if (useJagged) {
+        const zRot = (cell.rotStep % 2 === 0 ? 1 : -1) * 0.06;
+        const yRot = cell.rotStep >= 2 ? Math.PI : 0;
+        tempEuler.set(0, yRot, zRot);
+      } else {
+        tempEuler.set(0, 0, 0);
+      }
+      tempQuat.setFromEuler(tempEuler);
+
+      const xyScale = useJagged
+        ? isCracked
+          ? 0.98
+          : 1.04
+        : 1.012;
+      tempScale.set(
+        cellWidth * xyScale,
+        cellHeight * xyScale,
+        baseDepth * stageDepth
+      );
+      tempMatrix.compose(tempPos, tempQuat, tempScale);
       mesh.setMatrixAt(slot, tempMatrix);
-      return true;
-    }
 
-    const isStructural =
-      cell.material === 'concrete_slab' || cell.material === 'column';
-    const baseDepth = isStructural
-      ? WALL_GRID.structuralCellDepth
-      : WALL_GRID.cellDepth;
-    const stageScale = cell.stage === 'cracked' ? 0.88 : 1.0;
-
-    tempPos.set(
-      bounds.origin.x + (cell.col + 0.5) * cellWidth + cell.jitterX,
-      bounds.origin.y + (cell.row + 0.5) * cellHeight + cell.jitterY,
-      planeZ + cell.jitterZ + (cell.stage === 'cracked' ? -0.04 : 0)
-    );
-    const isEdge = cell.col === 0 || cell.col === cols - 1 || cell.row === 0 || cell.row === rows - 1;
-    // Keep organic rotation variations subtle so the torn wall reads cleanly.
-    const zRot = isEdge
-      ? 0
-      : (cell.rotStep % 2 === 0 ? 1 : -1) * (cell.rotStep * 0.045 - 0.06);
-    const yRot = cell.rotStep >= 2 ? Math.PI : 0;
-    tempEuler.set(0, yRot, isStructural ? zRot * 0.35 : zRot);
-    tempQuat.setFromEuler(tempEuler);
-
-    tempScale.set(
-      cellWidth * (cell.stage === 'cracked' ? 0.97 : 1.065),
-      cellHeight * (cell.stage === 'cracked' ? 0.97 : 1.065),
-      baseDepth * stageScale
-    );
-    tempMatrix.compose(tempPos, tempQuat, tempScale);
-    mesh.setMatrixAt(slot, tempMatrix);
-
-    const color =
-      cell.stage === 'cracked'
+      const color = isCracked
         ? crackedPalette[cell.material]
-        : intactPalette[cell.material];
-    mesh.setColorAt(slot, color);
-    return true;
-  }
+        : frontier && cell.material === 'plaster_brick'
+          ? frontierPalette[cell.material]
+          : intactPalette[cell.material];
+      mesh.setColorAt(slot, color);
 
-  function markAllMeshesDirty(dirtyMask: Uint8Array): void {
-    for (let v = 0; v < variantMeshes.length; v += 1) {
-      if (dirtyMask[v] === 1) {
-        const mesh = variantMeshes[v];
-        if (!mesh) {
-          continue;
-        }
-        mesh.instanceMatrix.needsUpdate = true;
-        if (mesh.instanceColor) {
-          mesh.instanceColor.needsUpdate = true;
+      // Emit bent steel rebar whiskers from surviving concrete faces into adjacent holes.
+      if (isStructural && frontier && rebarCount < maxRebars) {
+        const dirs: Array<[number, number, number]> = [
+          [1, 0, 0],
+          [-1, 0, Math.PI],
+          [0, 1, Math.PI * 0.5],
+          [0, -1, -Math.PI * 0.5],
+        ];
+        for (const [dc, dr, angle] of dirs) {
+          if (rebarCount >= maxRebars) break;
+          const nc = cell.col + dc;
+          const nr = cell.row + dr;
+          if (nc < 0 || nc >= wall.cols || nr < 0 || nr >= wall.rows) continue;
+          const neighbor = wall.cells[nr * wall.cols + nc];
+          if (!neighbor || neighbor.stage !== 'gone') continue;
+
+          const rods = cell.rotStep % 2 === 0 ? 2 : 1;
+          for (let r = 0; r < rods && rebarCount < maxRebars; r += 1) {
+            const perp = (r === 0 ? -0.09 : 0.09) + cell.jitterY;
+            tempPos.set(
+              bounds.origin.x + (cell.col + 0.5 + dc * 0.45) * cellWidth + (dr !== 0 ? perp : 0),
+              bounds.origin.y + (cell.row + 0.5 + dr * 0.45) * cellHeight + (dc !== 0 ? perp : 0),
+              planeZ + (r === 0 ? -0.08 : 0.08)
+            );
+            tempEuler.set(
+              (cell.rotStep - 1.5) * 0.14,
+              (r === 0 ? 1 : -1) * 0.18,
+              angle + (r === 0 ? -0.1 : 0.12)
+            );
+            tempQuat.setFromEuler(tempEuler);
+            const lenScale = 0.85 + ((cell.index + r * 3) % 5) * 0.12;
+            tempScale.set(lenScale, 1, 1);
+            tempMatrix.compose(tempPos, tempQuat, tempScale);
+            rebarMesh.setMatrixAt(rebarCount, tempMatrix);
+            rebarCount += 1;
+          }
         }
       }
+    }
+
+    for (let v = 0; v < variantCount; v += 1) {
+      const mesh = variantMeshes[v]!;
+      mesh.count = variantCursors[v]!;
+      mesh.instanceMatrix.needsUpdate = true;
+      if (mesh.instanceColor) {
+        mesh.instanceColor.needsUpdate = true;
+      }
+    }
+
+    rebarMesh.count = rebarCount;
+    rebarMesh.instanceMatrix.needsUpdate = true;
+
+    // Scale growing rubble mound proportionally to broken cells.
+    const ratio = wall.totalCells > 0 ? wall.brokenCells / wall.totalCells : 0;
+    if (wall.brokenCells <= 0) {
+      rubbleMesh.visible = false;
+    } else {
+      rubbleMesh.visible = true;
+      const eased = Math.sqrt(Math.min(1, ratio));
+      rubbleMesh.scale.set(
+        0.24 + eased * 0.72,
+        0.16 + eased * 0.56,
+        0.48 + eased * 0.52
+      );
     }
   }
 
   function syncAll(wall: WallState): void {
-    const dirty = new Uint8Array(variantCount);
-    for (const cell of wall.cells) {
-      if (updateCellInstance(cell)) {
-        dirty[cell.variant] = 1;
-      }
-    }
-    markAllMeshesDirty(dirty);
+    rebuildWall(wall);
   }
 
   function applyEvents(wall: WallState, events: WallEvent[]): void {
     if (events.length === 0) {
       return;
     }
-    const dirty = new Uint8Array(variantCount);
-    for (const ev of events) {
-      if (ev.type === 'cell_damaged' || ev.type === 'cell_broken') {
-        const cell = wall.cells[ev.index];
-        if (cell && updateCellInstance(cell)) {
-          dirty[cell.variant] = 1;
-        }
-      }
+    const needsRebuild = events.some(
+      (ev) => ev.type === 'cell_damaged' || ev.type === 'cell_broken'
+    );
+    if (needsRebuild) {
+      rebuildWall(wall);
     }
-    markAllMeshesDirty(dirty);
   }
 
   const wallPlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), -planeZ);
@@ -296,6 +497,10 @@ export function createWallMesh(
     for (const geo of variantGeos) {
       geo.dispose();
     }
+    rebarGeo.dispose();
+    rebarMat.dispose();
+    rubbleGeo.dispose();
+    rubbleMat.dispose();
     material.dispose();
   }
 

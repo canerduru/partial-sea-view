@@ -164,7 +164,8 @@ export function createDressedMaterial(
   metal: number,
   isMobile: boolean,
   doubleSide = false,
-  vertexColors = false
+  vertexColors = false,
+  objectSpace = false
 ): THREE.MeshStandardMaterial {
   if (kind === 'glass') {
     const mat = new THREE.MeshStandardMaterial({
@@ -192,7 +193,7 @@ export function createDressedMaterial(
   });
 
   mat.customProgramCacheKey = () =>
-    `psv-surf-${kindId}-${isMobile ? 'm' : 'd'}`;
+    `psv-surf-${kindId}-${isMobile ? 'm' : 'd'}-${objectSpace ? 'o' : 'w'}`;
 
   mat.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
@@ -211,7 +212,7 @@ vec4 psvWp = vec4(transformed, 1.0);
   psvWp = instanceMatrix * psvWp;
 #endif
 psvWp = modelMatrix * psvWp;
-vPsvWorldPos = psvWp.xyz;
+vPsvWorldPos = ${objectSpace ? 'transformed' : 'psvWp.xyz'};
 
 vec3 psvWn = objectNormal;
 #ifdef USE_INSTANCING
@@ -272,39 +273,48 @@ if (psvBumpAmp > 0.0) {
 
 function buildSurfaceFragment(kindId: number, isMobile: boolean): string {
   switch (kindId) {
-    case 0: // plaster (plus hollow terracotta brick ribs on exposed red brick cells)
+    case 0: // plaster (plus hollow terracotta brick ribs + mortar courses on exposed brick)
       return /* glsl */ `
         vec3 wp = vPsvWorldPos;
         vec3 wn = normalize(vPsvWorldNormal);
-        float isTerracotta = smoothstep(0.08, 0.20, diffuseColor.r - diffuseColor.b * 1.55);
-        float big = ${isMobile ? 'psvFbm2(wp * 0.58)' : 'psvFbm(wp * 0.58)'};
+        float isTerracotta = smoothstep(0.06, 0.22, diffuseColor.r - diffuseColor.b * 1.48);
+        float big = ${isMobile ? 'psvFbm2(wp * 0.52)' : 'psvFbm(wp * 0.52)'};
         if (isTerracotta < 0.99) {
-          float mid = psvN(wp * 3.1);
+          float mid = psvN(wp * 2.8);
           float fy = fract(wp.y / 3.05) * 3.05;
           float side = 1.0 - abs(wn.y);
-          float drip = smoothstep(0.54, 0.80, psvN(vec3(wp.x * 5.8, wp.y * 0.38, wp.z * 5.8)))
+          float drip = smoothstep(0.54, 0.80, psvN(vec3(wp.x * 5.2, wp.y * 0.36, wp.z * 5.2)))
             * smoothstep(0.65, 2.75, fy) * side;
           float foot = smoothstep(0.52, 0.0, fy + 0.22 * (mid - 0.5)) * side;
 
-          vec3 plasterCol = diffuseColor.rgb * (0.88 + 0.26 * big);
-          plasterCol = mix(plasterCol, plasterCol * vec3(0.93, 0.88, 0.80), smoothstep(0.45, 0.72, mid) * 0.5);
-          plasterCol = mix(plasterCol, vec3(0.055, 0.048, 0.038), drip * 0.36 + foot * 0.24);
+          vec3 plasterCol = diffuseColor.rgb * (0.90 + 0.22 * big);
+          plasterCol = mix(plasterCol, plasterCol * vec3(0.94, 0.89, 0.82), smoothstep(0.42, 0.72, mid) * 0.45);
+          // Organic peeking terracotta undertones under weathered lime plaster.
+          float peek = smoothstep(0.66, 0.84, big + 0.14 * (mid - 0.5));
+          plasterCol = mix(plasterCol, vec3(0.62, 0.26, 0.14), peek * 0.26);
+          plasterCol = mix(plasterCol, vec3(0.055, 0.048, 0.038), drip * 0.30 + foot * 0.20);
           diffuseColor.rgb = mix(plasterCol, diffuseColor.rgb, isTerracotta);
-          psvBumpH = mid * 1.1;
-          psvBumpAmp = 0.008;
-          psvRoughOverride = 0.91;
+          psvBumpH = mid * 1.0 + big * 0.35;
+          psvBumpAmp = 0.007;
+          psvRoughOverride = 0.92;
         }
         if (isTerracotta > 0.01) {
-          vec3 id = floor(wp / vec3(0.3, 0.2, 0.3));
+          float rowId = floor(wp.y / 0.16);
+          float stagger = mod(rowId, 2.0) * 0.14;
+          vec3 id = floor(vec3((wp.x + stagger) / 0.28, rowId, wp.z / 0.28));
           float bv = psvH(id);
-          float ribs = abs(fract(wp.y / 0.036) - 0.5) * 2.0;
-          vec3 brickCol = diffuseColor.rgb * (0.76 + 0.44 * bv);
-          brickCol = mix(brickCol, vec3(0.24, 0.17, 0.12), smoothstep(0.55, 0.78, big) * 0.42);
-          brickCol *= 1.0 - 0.34 * smoothstep(0.58, 0.84, ribs) * psvLod;
-          float brickH = smoothstep(0.55, 0.8, ribs) * -0.6 + psvN(wp * 42.0) * 0.4;
+          float mortarY = abs(fract(wp.y / 0.16) - 0.5) * 2.0;
+          float mortarX = abs(fract((wp.x + stagger) / 0.28) - 0.5) * 2.0;
+          float mortar = smoothstep(0.84, 0.96, max(mortarY, mortarX));
+          float ribs = abs(fract(wp.y / 0.034) - 0.5) * 2.0;
+          vec3 brickCol = diffuseColor.rgb * (0.76 + 0.42 * bv);
+          brickCol = mix(brickCol, vec3(0.24, 0.17, 0.12), smoothstep(0.55, 0.78, big) * 0.38);
+          brickCol *= 1.0 - 0.30 * smoothstep(0.58, 0.84, ribs) * psvLod;
+          brickCol = mix(brickCol, vec3(0.56, 0.52, 0.46), mortar * 0.62 * psvLod);
+          float brickH = smoothstep(0.55, 0.8, ribs) * -0.5 - mortar * 0.45 + psvN(wp * 42.0) * 0.35;
           diffuseColor.rgb = mix(diffuseColor.rgb, brickCol, isTerracotta);
           psvBumpH = mix(psvBumpH, brickH, isTerracotta);
-          psvBumpAmp = mix(psvBumpAmp, 0.011, isTerracotta);
+          psvBumpAmp = mix(psvBumpAmp, 0.012, isTerracotta);
           psvRoughOverride = mix(psvRoughOverride, 0.95, isTerracotta);
         }
       `;

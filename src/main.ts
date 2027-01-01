@@ -298,6 +298,7 @@ async function start(): Promise<void> {
       lastListingPrice = listing.price;
       audio.playPriceTick();
     }
+    audio.setSeaViewPercent(sim.state.wall.seaViewPercent);
   }
 
   const hud = createHud(hudRoot, text, {
@@ -355,6 +356,7 @@ async function start(): Promise<void> {
       latchedTrigger = false;
       accumulator = 0;
       lastListingPrice = computeHouseListing(0).price;
+      audio.setSeaViewPercent(0);
       renderer?.resetVisuals(sim.state.wall);
       syncHud();
     },
