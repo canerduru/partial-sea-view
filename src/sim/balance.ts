@@ -82,7 +82,7 @@ export const TOOLS = {
   },
   sledgehammer: {
     id: 'sledgehammer' as const,
-    cost: 260,
+    cost: 480,
     damage: 4.9,
     splashRadius: 1.65,
     splashDamage: 1.6,
@@ -96,7 +96,7 @@ export const TOOLS = {
   },
   jackhammer: {
     id: 'jackhammer' as const,
-    cost: 580,
+    cost: 1250,
     damage: 2.2,
     splashRadius: 1.35,
     splashDamage: 0.72,
@@ -113,14 +113,14 @@ export const TOOLS = {
 export const PASSIVES = {
   heavy_head: {
     id: 'heavy_head' as const,
-    cost: 65,
+    cost: 75,
     damageMultiplier: 1.35,
   },
   salvage_bonus: {
     id: 'salvage_bonus' as const,
-    cost: 150,
-    scrapMultiplier: 1.5,
-    collapseBonusRate: 1.0,
+    cost: 220,
+    scrapMultiplier: 1.35,
+    collapseBonusRate: 0.65,
     weakSpotDamageMult: 1.75,
   },
 } as const;

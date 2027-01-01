@@ -742,8 +742,9 @@ export interface PlannedPatchCell {
 }
 
 /**
- * Plans bottom-up, strictly supported night patch bricks WITHOUT mutating wall state.
- * Ordered lowest-row first, left-to-right so workers lay masonry courses realistically.
+ * Plans bottom-up, strictly gravity-supported night patch bricks WITHOUT mutating wall state.
+ * Mirrors collapseUnsupportedCells rules so patch bricks NEVER hang upside-down from row+1
+ * or exceed SUPPORT.brickMaxOverhang sideways.
  */
 export function planNightPatches(
   wall: WallState,
@@ -758,29 +759,98 @@ export function planNightPatches(
   }
 
   const { cols, rows, cells } = wall;
+  const maxSpan = Math.max(
+    SUPPORT.brickMaxOverhang,
+    SUPPORT.structuralMaxOverhang
+  );
+  const INF = 255;
   const virtualAlive = new Uint8Array(cells.length);
   for (const c of cells) {
     virtualAlive[c.index] = c.stage !== 'gone' ? 1 : 0;
   }
 
+  function computeVirtualSpans(): Uint8Array {
+    const span = new Uint8Array(cells.length);
+    span.fill(INF);
+    const buckets: number[][] = Array.from({ length: maxSpan + 1 }, () => []);
+
+    const enqueue = (idx: number, s: number): void => {
+      if (s > maxSpan || s >= (span[idx] ?? INF)) return;
+      span[idx] = s;
+      buckets[s]!.push(idx);
+    };
+
+    for (let row = 0; row < rows; row += 1) {
+      for (let col = 0; col < cols; col += 1) {
+        if (row === 0 || col === 0 || col === cols - 1) {
+          const idx = cellIndex(cols, col, row);
+          if (virtualAlive[idx] === 1) enqueue(idx, 0);
+        }
+      }
+    }
+
+    for (let s = 0; s <= maxSpan; s += 1) {
+      const q = buckets[s]!;
+      for (let i = 0; i < q.length; i += 1) {
+        const idx = q[i]!;
+        if (span[idx] !== s) continue;
+        const cell = cells[idx]!;
+        // Upward carries span (compression travels straight up).
+        if (cell.row + 1 < rows) {
+          const upIdx = cellIndex(cols, cell.col, cell.row + 1);
+          if (
+            virtualAlive[upIdx] === 1 &&
+            s <= maxOverhangForMaterial(cells[upIdx]!.material)
+          ) {
+            enqueue(upIdx, s);
+          }
+        }
+        // Sideways increments overhang span.
+        for (const dc of [-1, 1] as const) {
+          const nc = cell.col + dc;
+          if (nc < 0 || nc >= cols) continue;
+          const nbIdx = cellIndex(cols, nc, cell.row);
+          if (
+            virtualAlive[nbIdx] === 1 &&
+            s + 1 <= maxOverhangForMaterial(cells[nbIdx]!.material)
+          ) {
+            enqueue(nbIdx, s + 1);
+          }
+        }
+      }
+    }
+    return span;
+  }
+
+  let virtualSpan = computeVirtualSpans();
+
   function hasVirtualSupport(col: number, row: number): boolean {
     if (row === 0 || col === 0 || col === cols - 1) {
       return true;
     }
-    const dirs = [
-      [0, -1],
-      [-1, 0],
-      [1, 0],
-      [0, 1],
-    ] as const;
-    for (const [dc, dr] of dirs) {
-      const nc = col + dc;
-      const nr = row + dr;
-      if (!inBounds(cols, rows, nc, nr)) continue;
-      if (virtualAlive[cellIndex(cols, nc, nr)] === 1) {
+    // Supported directly from below within brick overhang limit.
+    if (row > 0) {
+      const belowIdx = cellIndex(cols, col, row - 1);
+      if (
+        virtualAlive[belowIdx] === 1 &&
+        (virtualSpan[belowIdx] ?? INF) <= SUPPORT.brickMaxOverhang
+      ) {
         return true;
       }
     }
+    // Supported laterally from left or right within brick overhang limit.
+    for (const dc of [-1, 1] as const) {
+      const nc = col + dc;
+      if (nc < 0 || nc >= cols) continue;
+      const sideIdx = cellIndex(cols, nc, row);
+      if (
+        virtualAlive[sideIdx] === 1 &&
+        (virtualSpan[sideIdx] ?? INF) + 1 <= SUPPORT.brickMaxOverhang
+      ) {
+        return true;
+      }
+    }
+    // Never hang patch bricks upside-down from row + 1!
     return false;
   }
 
@@ -808,6 +878,7 @@ export function planNightPatches(
     const chosen = band[Math.floor(rng.next() * band.length)]!;
     virtualAlive[chosen.index] = 1;
     planned.push({ index: chosen.index, col: chosen.col, row: chosen.row });
+    virtualSpan = computeVirtualSpans();
   }
 
   // Sort bottom-up, left-to-right so the mason sweeps each course naturally.

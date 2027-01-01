@@ -335,4 +335,30 @@ describe('workers mode (M7 ?workers=1)', () => {
     expect(evs.some((e) => e.type === 'worker_hit')).toBe(false);
     expect(sim.state.workers.totalWorkerHits).toBe(hitsBefore);
   });
+
+  it('never hangs night patches from upper bricks and keeps day clock paused before first break', () => {
+    const sim = createSim(33, { workersEnabled: true });
+
+    // Idle time before any broken cell must not advance dayElapsedSeconds.
+    for (let i = 0; i < 600; i += 1) {
+      stepSim(sim);
+    }
+    expect(sim.state.workers.dayElapsedSeconds).toBe(0);
+    expect(sim.state.workers.phase).toBe('day');
+
+    // Carve an upper interior pocket surrounded only by top overhang (row 12..14) with
+    // a wide open gap underneath (rows 0..11) — zero valid gravity support inside the pocket.
+    for (const cell of sim.state.wall.cells) {
+      if (cell.col >= 10 && cell.col <= 21 && cell.row >= 0 && cell.row <= 14) {
+        cell.hp = 0;
+        cell.stage = 'gone';
+      }
+    }
+    const patched = applyNightPatches(sim.state.wall, 50, sim.rng);
+    for (const idx of patched) {
+      const c = sim.state.wall.cells[idx]!;
+      // Must be anchored from below or from side columns, never hanging from row 15.
+      expect(c.row).toBeLessThanOrEqual(4);
+    }
+  });
 });

@@ -108,9 +108,13 @@ async function run() {
         if (done) break;
       }
     }
-    await page.waitForTimeout(400);
+    // Frame the iconic two-mast wooden gulet dead-center inside the jagged brick & rebar hole!
+    await page.evaluate(() => {
+      window.__PSV_DEBUG__?.setGuletPhaseForCapture(0.39);
+    });
+    await page.waitForTimeout(450);
 
-    // Hide HUD clutter and mount a crisp editorial corner badge strictly for the share image.
+    // Hide live HUD and mount a crisp Aegean Estate Plaque share badge for social thumbnails.
     await page.evaluate(() => {
       const hud = document.getElementById('hud');
       if (hud) hud.style.visibility = 'hidden';
@@ -120,18 +124,21 @@ async function run() {
         'position:fixed',
         'left:28px',
         'bottom:24px',
-        'padding:14px 22px',
-        'border-radius:12px',
-        'background:rgba(15,23,32,0.82)',
-        'border:1px solid rgba(255,255,255,0.22)',
-        'color:#f8fafc',
+        'border-radius:14px',
+        'overflow:hidden',
+        'background:rgba(252,247,236,0.96)',
+        'border:3px solid rgba(26,38,48,0.28)',
+        'color:#1a2630',
         'font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif',
         'z-index:999',
-        'box-shadow:0 12px 30px rgba(0,0,0,0.32)',
+        'box-shadow:0 16px 38px rgba(15,23,32,0.38)',
       ].join(';');
       badge.innerHTML =
-        '<div style="font-size:12px;font-weight:700;letter-spacing:0.12em;color:#fde68a;margin-bottom:3px;text-transform:uppercase;">Free Browser Demo</div>' +
-        '<div style="font-size:32px;font-weight:800;line-height:1.05;letter-spacing:-0.02em;">Partial Sea View</div>';
+        '<div style="padding:7px 20px;background:#b84225;color:#fcf7ec;font-size:15px;font-weight:900;letter-spacing:0.08em;text-transform:uppercase;">FOR SALE &nbsp;&middot;&nbsp; $120K &rarr; $520K</div>' +
+        '<div style="padding:12px 22px 15px;">' +
+        '<div style="font-size:40px;font-weight:900;line-height:1.02;letter-spacing:-0.025em;color:#1a2630;">Partial Sea View</div>' +
+        '<div style="font-size:15px;font-weight:700;color:#0369a1;margin-top:4px;letter-spacing:0.02em;">Free 3D Browser Demo &middot; Break the wall!</div>' +
+        '</div>';
       document.body.appendChild(badge);
     });
 

@@ -95,6 +95,7 @@ interface DebugHandle {
    * Test-only helper for ?clip=1: steps the deterministic clip director forward.
    */
   stepClipForTest(ticks: number): void;
+  setGuletPhaseForCapture(phase: number | null): void;
 }
 
 declare global {
@@ -152,7 +153,7 @@ async function start(): Promise<void> {
         platform,
         seed: sim.state.seed,
         language: locale,
-        buildVersion: import.meta.env.VITE_BUILD_VERSION || '0.7.1',
+        buildVersion: import.meta.env.VITE_BUILD_VERSION || '0.8.0',
         inputType,
         posthogKey: import.meta.env.VITE_POSTHOG_KEY,
         posthogHost: import.meta.env.VITE_POSTHOG_HOST,
@@ -475,6 +476,9 @@ async function start(): Promise<void> {
       prevSnapshot = snapshotSimForRender(sim.state);
       syncHud();
     },
+    setGuletPhaseForCapture: (phase: number | null) => {
+      renderer?.setGuletPhaseForCapture(phase);
+    },
   };
 
   let contextLostBanner: HTMLDivElement | null = null;
@@ -652,6 +656,19 @@ async function start(): Promise<void> {
   accumulator = 0;
   prevSnapshot = snapshotSimForRender(sim.state);
 
+  const isAutomated =
+    typeof navigator !== 'undefined' && navigator.webdriver === true;
+  const qualityOrder: ReadonlyArray<'low' | 'medium' | 'high'> = [
+    'low',
+    'medium',
+    'high',
+  ];
+  let qualityIdx = platform.isMobile() ? 1 : 2;
+  let qualWindowMs = 0;
+  let qualWindowFrames = 0;
+  let slowStreak = 0;
+  let fastStreak = 0;
+
   const frame = (now: number): void => {
     if (!renderer) {
       return;
@@ -660,7 +677,40 @@ async function start(): Promise<void> {
     const rawDt = Math.max(0, (now - lastTime) / 1000);
     lastTime = now;
     const clampedDt = Math.min(rawDt, MAX_FRAME_DT);
-    tracker.recordFrameMs(rawDt * 1000);
+    const frameMs = rawDt * 1000;
+    tracker.recordFrameMs(frameMs);
+
+    if (!isAutomated && frameMs > 0 && frameMs < 500) {
+      qualWindowMs += frameMs;
+      qualWindowFrames += 1;
+      if (qualWindowMs >= 2000) {
+        const avgMs = qualWindowMs / Math.max(1, qualWindowFrames);
+        const slowLimit = platform.isMobile() ? 44 : 28;
+        const fastLimit = platform.isMobile() ? 26 : 15;
+        if (avgMs > slowLimit) {
+          slowStreak += 1;
+          fastStreak = 0;
+          if (slowStreak >= 2 && qualityIdx > 0) {
+            qualityIdx -= 1;
+            renderer.setQualityLevel(qualityOrder[qualityIdx]!);
+            slowStreak = 0;
+          }
+        } else if (avgMs < fastLimit) {
+          fastStreak += 1;
+          slowStreak = 0;
+          if (fastStreak >= 4 && qualityIdx < qualityOrder.length - 1) {
+            qualityIdx += 1;
+            renderer.setQualityLevel(qualityOrder[qualityIdx]!);
+            fastStreak = 0;
+          }
+        } else {
+          slowStreak = 0;
+          fastStreak = 0;
+        }
+        qualWindowMs = 0;
+        qualWindowFrames = 0;
+      }
+    }
 
     const frameInput = input.consumeFrameInput();
     if (frameInput.triggerHit) {

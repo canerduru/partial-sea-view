@@ -111,7 +111,8 @@ function pickDamageInspectCol(
   wall: WallState,
   workerId: number,
   floor: 0 | 1,
-  rng?: SeededRng
+  rng?: SeededRng,
+  existingCols: number[] = []
 ): number {
   const defaults = [8, 15, 23, 11, 21];
   const fallback = defaults[(workerId - 1) % defaults.length] ?? 15;
@@ -126,10 +127,15 @@ function pickDamageInspectCol(
   if (pool.length === 0) {
     return clampCol(fallback);
   }
+  const spaced =
+    existingCols.length > 0
+      ? pool.filter((c) => existingCols.every((oc) => Math.abs(c.col - oc) >= 2.8))
+      : pool;
+  const finalPool = spaced.length > 0 ? spaced : pool;
   const idx = rng
-    ? Math.floor(rng.next() * pool.length)
-    : (pool.length * workerId + workerId * 3) % pool.length;
-  return clampCol(pool[idx]!.col);
+    ? Math.floor(rng.next() * finalPool.length)
+    : (finalPool.length * workerId + workerId * 3) % finalPool.length;
+  return clampCol(finalPool[idx]!.col);
 }
 
 /**
@@ -165,7 +171,16 @@ export function ensureWorkersSpawned(
 
     if (!unlocked) continue;
 
-    const targetCol = pickDamageInspectCol(wall, spec.id, spec.floor);
+    const sameFloorCols = state.workers
+      .filter((ow) => ow.floor === spec.floor)
+      .map((ow) => ow.col);
+    const targetCol = pickDamageInspectCol(
+      wall,
+      spec.id,
+      spec.floor,
+      undefined,
+      sameFloorCols
+    );
     const homeRow = getHomeRow(spec.floor);
     const startCol =
       spec.id === 1
@@ -207,7 +222,10 @@ export function stepWorkersPatrol(
     return [];
   }
 
-  state.dayElapsedSeconds += dt;
+  // Do not start the day clock while the player has not broken a single brick yet.
+  if (wall.brokenCells > 0 || state.openedThisDay > 0) {
+    state.dayElapsedSeconds += dt;
+  }
   if (state.confiscatedSeconds > 0) {
     state.confiscatedSeconds = Math.max(0, state.confiscatedSeconds - dt);
   }
@@ -230,9 +248,29 @@ export function stepWorkersPatrol(
       // Face the wall (toward -Z in Three.js -> facingAngle PI).
       w.facingAngle = lerpAngle(w.facingAngle, Math.PI, dt * 7);
       w.trowelPhase += dt * 3.2;
+      // Maintain gentle lateral separation while inspecting so workers never overlap.
+      let sepCol = w.col;
+      for (const other of state.workers) {
+        if (other.id === w.id || other.floor !== w.floor) continue;
+        const gap = sepCol - other.col;
+        if (Math.abs(gap) < 2.2) {
+          const pushDir = gap === 0 ? (w.id > other.id ? 1 : -1) : Math.sign(gap);
+          sepCol += pushDir * (2.2 - Math.abs(gap)) * 0.14;
+        }
+      }
+      w.col = clampCol(sepCol);
       if (w.activityTimer <= 0) {
         w.activity = 'walk';
-        w.targetCol = pickDamageInspectCol(wall, w.id, w.floor, rng);
+        const sameFloorCols = state.workers
+          .filter((ow) => ow.id !== w.id && ow.floor === w.floor)
+          .map((ow) => ow.col);
+        w.targetCol = pickDamageInspectCol(
+          wall,
+          w.id,
+          w.floor,
+          rng,
+          sameFloorCols
+        );
         if (Math.abs(w.targetCol - w.col) < 2.2) {
           w.targetCol = clampCol(w.col + (w.dir > 0 ? 5 : -5));
         }

@@ -32,7 +32,7 @@ export function createPerfOverlay(hudRoot: HTMLElement): PerfOverlay {
         `Tris: ${stats.triangles.toLocaleString()}\n` +
         `Draws: ${stats.drawCalls}\n` +
         `Debris: ${stats.activeDebris}/${stats.debrisPoolSize} (${engine})\n` +
-        `DPR: ${stats.pixelRatio.toFixed(2)}\n` +
+        `Quality: ${stats.qualityLevel} | DPR: ${stats.pixelRatio.toFixed(2)}\n` +
         `View: ${stats.width}x${stats.height}`;
       sampleTimeMs = 0;
       sampleFrames = 0;

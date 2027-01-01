@@ -21,6 +21,8 @@ Every third-party library or asset used in Partial Sea View must allow commercia
 | vitest | MIT | https://github.com/vitest-dev/vitest | Simulation unit tests |
 | @playwright/test | Apache-2.0 | https://github.com/microsoft/playwright | Browser end-to-end tests |
 
-## 3D Assets & Audio
+## 3D Assets, Shaders & Audio
 
-None yet (M0 uses procedural Three.js geometry only).
+- **3D Models (`public/assets/blockout.glb`, `public/assets/scene.glb`):** Original procedural geometry generated via project Blender scripts (`tools/blender/blockout.py`, `tools/blender/dress_scene.py`). Zero external third-party 3D meshes or textures.
+- **Shaders (`src/render/shaders/`):** Original procedural GLSL sky, sea, and PBR surface shaders authored for Partial Sea View.
+- **Audio (`src/audio/index.ts`):** Original procedural Web Audio synthesizer (impacts, collapses, ambient Aegean waves/breeze). Zero external audio files.

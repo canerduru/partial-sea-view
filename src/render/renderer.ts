@@ -27,12 +27,15 @@ import { createSiteProps } from './siteProps';
 import { createWallMesh, type WallMeshController } from './wallMesh';
 import { createWorkersMesh } from './workersMesh';
 
+export type QualityTier = 'high' | 'medium' | 'low';
+
 export interface RenderStats {
   triangles: number;
   drawCalls: number;
   activeDebris: number;
   debrisPoolSize: number;
   usingRapier: boolean;
+  qualityLevel: QualityTier;
   pixelRatio: number;
   width: number;
   height: number;
@@ -62,6 +65,8 @@ export interface GameRenderer {
   setActiveTool(toolId: ToolId): void;
   setReduceShake(enabled: boolean): void;
   setEveningMode(enabled: boolean): void;
+  setQualityLevel(level: QualityTier): void;
+  setGuletPhaseForCapture(phase: number | null): void;
   applySimEvents(wall: WallState, events: SimEvent[]): void;
   syncWall(wall: WallState): void;
   resetVisuals(wall: WallState): void;
@@ -330,10 +335,19 @@ export async function createSceneRenderer(
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
 
-  const pixelRatioCap = isMobile
-    ? PIXEL_RATIO_CAP.mobile
-    : PIXEL_RATIO_CAP.desktop;
+  let qualityLevel: QualityTier = isMobile ? 'medium' : 'high';
+  let pixelRatioCap = getCapForQuality(qualityLevel);
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, pixelRatioCap));
+
+  function getCapForQuality(level: QualityTier): number {
+    if (level === 'high') {
+      return isMobile ? PIXEL_RATIO_CAP.mobile : PIXEL_RATIO_CAP.desktop;
+    }
+    if (level === 'medium') {
+      return isMobile ? 1.0 : 1.25;
+    }
+    return isMobile ? 0.85 : 1.0;
+  }
 
   const daySky = new THREE.Color(dressed ? '#a9c0cc' : '#cfd5db');
   const eveningSky = new THREE.Color(dressed ? '#e2986b' : '#c79f84');
@@ -680,6 +694,7 @@ export async function createSceneRenderer(
   let eveningMode = false;
   let eveningBlend = 0;
   let guletEveningOffset = 0;
+  let guletCaptureOverride: number | null = null;
   let lastGuletSimPhase = 0;
   let visualStrikeFrames = 0;
   let lastStrikeCol = 0;
@@ -742,6 +757,20 @@ export async function createSceneRenderer(
     }
   }
 
+  function setQualityLevel(level: QualityTier): void {
+    if (level === qualityLevel) return;
+    qualityLevel = level;
+    pixelRatioCap = getCapForQuality(level);
+    sun.castShadow = level !== 'low';
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, pixelRatioCap));
+    renderer.setSize(width, height, false);
+  }
+
+  function setGuletPhaseForCapture(phase: number | null): void {
+    guletCaptureOverride =
+      phase === null ? null : Math.max(0, Math.min(1, phase));
+  }
+
   function setWeakSpot(wall: WallState): void {
     if (eveningMode || wall.weakSpotIndex === null) {
       weakMarker.visible = false;
@@ -797,6 +826,52 @@ export async function createSceneRenderer(
     }
     ndcVec.set(ndcX, ndcY);
     raycaster.setFromCamera(ndcVec, camera);
+
+    // Check active daytime workers at their true 3D front Z plane first so
+    // perspective parallax never shifts clicks off a worker's hard hat or torso.
+    if (workers?.enabled && workers.phase === 'day' && workers.workers.length > 0) {
+      const occluderHits =
+        foregroundOccluders.length > 0
+          ? raycaster.intersectObjects(foregroundOccluders, true)
+          : [];
+      const nearestOcc = occluderHits.length > 0 ? occluderHits[0]!.distance : Infinity;
+      const wHitPt = new THREE.Vector3();
+      const wPlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
+
+      for (const w of workers.workers) {
+        const depthOffset = w.floor === 1 ? 0.68 : 0.62;
+        const wz = wallBounds.extent.z + depthOffset;
+        wPlane.constant = -wz;
+        if (!raycaster.ray.intersectPlane(wPlane, wHitPt)) continue;
+        const dist = camera.position.distanceTo(wHitPt);
+        if (dist >= nearestOcc - 0.05) continue;
+
+        const wx = wallBounds.origin.x + (w.col + 0.5) * wallMesh.cellWidth;
+        const footY =
+          wallBounds.origin.y + Math.max(0, w.row - 1.6) * wallMesh.cellHeight;
+        if (
+          Math.abs(wHitPt.x - wx) <= 0.44 &&
+          wHitPt.y >= footY - 0.05 &&
+          wHitPt.y <= footY + 1.88
+        ) {
+          const col = Math.min(
+            wall.cols - 1,
+            Math.max(0, Math.floor((wHitPt.x - wallBounds.origin.x) / wallMesh.cellWidth))
+          );
+          const row = Math.min(
+            wall.rows - 1,
+            Math.max(0, Math.floor((wHitPt.y - wallBounds.origin.y) / wallMesh.cellHeight))
+          );
+          return {
+            col,
+            row,
+            worldPoint: wHitPt.clone(),
+            workerId: w.id,
+          };
+        }
+      }
+    }
+
     const hit = wallMesh.raycastWall(raycaster);
     if (!hit) {
       return null;
@@ -1174,7 +1249,10 @@ export async function createSceneRenderer(
       ? curr.guletPhase
       : lerp(prev.guletPhase, curr.guletPhase, t);
     lastGuletSimPhase = rawGuletPhase;
-    const guletPhase = (rawGuletPhase + guletEveningOffset) % 1;
+    const guletPhase =
+      guletCaptureOverride !== null
+        ? guletCaptureOverride
+        : (rawGuletPhase + guletEveningOffset) % 1;
     guletPos.lerpVectors(guletStart, guletEnd, guletPhase);
     guletPos.y += Math.sin(elapsed * GULET_DRIFT.bobSpeed) * GULET_DRIFT.bobAmplitude;
     guletObj.position.copy(guletPos);
@@ -1262,6 +1340,7 @@ export async function createSceneRenderer(
       activeDebris: debris.getActiveCount(),
       debrisPoolSize: debris.poolSize,
       usingRapier: debris.usingRapier,
+      qualityLevel,
       pixelRatio: renderer.getPixelRatio(),
       width,
       height,
@@ -1385,6 +1464,8 @@ export async function createSceneRenderer(
     setActiveTool,
     setReduceShake,
     setEveningMode,
+    setQualityLevel,
+    setGuletPhaseForCapture,
     applySimEvents,
     syncWall,
     resetVisuals,

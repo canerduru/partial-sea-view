@@ -10,6 +10,7 @@
 import * as THREE from 'three';
 import { WORKERS } from '../sim/balance';
 import type { WorkerRole, WorkersState } from '../sim/workers';
+import { mergeColoredParts, type ColoredPart } from './mergeColoredParts';
 
 export interface WorkersMeshController {
   group: THREE.Group;
@@ -23,58 +24,6 @@ export interface WorkersMeshController {
   ): void;
   getWorkerWorldCenter(workerId: number): THREE.Vector3 | null;
   dispose(): void;
-}
-
-interface ColoredPart {
-  geo: THREE.BufferGeometry;
-  color: string;
-  pos?: [number, number, number];
-  rot?: [number, number, number];
-  scale?: [number, number, number];
-}
-
-function mergeColoredParts(parts: ColoredPart[]): THREE.BufferGeometry {
-  const positions: number[] = [];
-  const normals: number[] = [];
-  const colors: number[] = [];
-  const tempColor = new THREE.Color();
-  const mat = new THREE.Matrix4();
-  const quat = new THREE.Quaternion();
-  const euler = new THREE.Euler();
-  const vec = new THREE.Vector3();
-  const scaleVec = new THREE.Vector3();
-
-  for (const part of parts) {
-    const g = part.geo.index ? part.geo.toNonIndexed() : part.geo.clone();
-    part.geo.dispose();
-    if (!g.attributes.normal) {
-      g.computeVertexNormals();
-    }
-
-    euler.set(...(part.rot ?? [0, 0, 0]));
-    quat.setFromEuler(euler);
-    vec.set(...(part.pos ?? [0, 0, 0]));
-    scaleVec.set(...(part.scale ?? [1, 1, 1]));
-    mat.compose(vec, quat, scaleVec);
-    g.applyMatrix4(mat);
-
-    const posAttr = g.attributes.position as THREE.BufferAttribute;
-    const normAttr = g.attributes.normal as THREE.BufferAttribute;
-    tempColor.set(part.color);
-
-    for (let i = 0; i < posAttr.count; i += 1) {
-      positions.push(posAttr.getX(i), posAttr.getY(i), posAttr.getZ(i));
-      normals.push(normAttr.getX(i), normAttr.getY(i), normAttr.getZ(i));
-      colors.push(tempColor.r, tempColor.g, tempColor.b);
-    }
-    g.dispose();
-  }
-
-  const merged = new THREE.BufferGeometry();
-  merged.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  merged.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
-  merged.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-  return merged;
 }
 
 interface RoleStyle {
@@ -503,18 +452,48 @@ interface RoleGeometries {
   leg: THREE.BufferGeometry;
   leftArm: THREE.BufferGeometry;
   rightArm: THREE.BufferGeometry;
+  mobileBody?: THREE.BufferGeometry;
 }
 
 interface WorkerRig {
   role: WorkerRole;
   root: THREE.Group;
   body: THREE.Group;
-  head: THREE.Mesh;
-  leftLeg: THREE.Mesh;
-  rightLeg: THREE.Mesh;
-  leftArm: THREE.Mesh;
-  rightArm: THREE.Mesh;
-  scaffold: THREE.Mesh;
+  head: THREE.Mesh | null;
+  leftLeg: THREE.Mesh | null;
+  rightLeg: THREE.Mesh | null;
+  leftArm: THREE.Mesh | null;
+  rightArm: THREE.Mesh | null;
+}
+
+function mergeGeosWithOffsets(
+  items: Array<{ geo: THREE.BufferGeometry; pos: [number, number, number] }>
+): THREE.BufferGeometry {
+  const positions: number[] = [];
+  const normals: number[] = [];
+  const colors: number[] = [];
+  const mat = new THREE.Matrix4();
+
+  for (const { geo, pos } of items) {
+    const g = geo.clone();
+    mat.makeTranslation(pos[0], pos[1], pos[2]);
+    g.applyMatrix4(mat);
+    const p = g.attributes.position as THREE.BufferAttribute;
+    const n = g.attributes.normal as THREE.BufferAttribute;
+    const c = g.attributes.color as THREE.BufferAttribute;
+    for (let i = 0; i < p.count; i += 1) {
+      positions.push(p.getX(i), p.getY(i), p.getZ(i));
+      normals.push(n.getX(i), n.getY(i), n.getZ(i));
+      colors.push(c.getX(i), c.getY(i), c.getZ(i));
+    }
+    g.dispose();
+  }
+
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  out.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  out.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  return out;
 }
 
 export function createWorkersMesh(isMobile = false): WorkersMeshController {
@@ -529,18 +508,46 @@ export function createWorkersMesh(isMobile = false): WorkersMeshController {
 
   const roleGeos = new Map<WorkerRole, RoleGeometries>();
   const scaffoldGeo = buildScaffoldGeo();
+  const scaffoldMesh = new THREE.InstancedMesh(
+    scaffoldGeo,
+    sharedMat,
+    WORKERS.maxActiveWorkers
+  );
+  scaffoldMesh.name = 'WORKERS_scaffolds';
+  scaffoldMesh.castShadow = !isMobile;
+  scaffoldMesh.receiveShadow = true;
+  scaffoldMesh.frustumCulled = false;
+  scaffoldMesh.count = 0;
+  group.add(scaffoldMesh);
+
   const cast = !isMobile;
   const rigs = new Map<number, WorkerRig>();
+  const tempMat = new THREE.Matrix4();
 
   function getRoleGeos(role: WorkerRole): RoleGeometries {
     let cached = roleGeos.get(role);
     if (!cached) {
+      const torso = buildTorsoGeo(role);
+      const head = buildHeadGeo(role);
+      const leg = buildLegGeo(role);
+      const leftArm = buildLeftArmGeo(role);
+      const rightArm = buildRightArmGeo(role);
       cached = {
-        torso: buildTorsoGeo(role),
-        head: buildHeadGeo(role),
-        leg: buildLegGeo(role),
-        leftArm: buildLeftArmGeo(role),
-        rightArm: buildRightArmGeo(role),
+        torso,
+        head,
+        leg,
+        leftArm,
+        rightArm,
+        mobileBody: isMobile
+          ? mergeGeosWithOffsets([
+              { geo: torso, pos: [0, 0.84, 0] },
+              { geo: head, pos: [0, 1.4, 0] },
+              { geo: leg, pos: [-0.11, 0.84, 0] },
+              { geo: leg, pos: [0.11, 0.84, 0] },
+              { geo: leftArm, pos: [-0.275, 1.33, 0] },
+              { geo: rightArm, pos: [0.275, 1.33, 0] },
+            ])
+          : undefined,
       };
       roleGeos.set(role, cached);
     }
@@ -562,55 +569,65 @@ export function createWorkersMesh(isMobile = false): WorkersMeshController {
     const body = new THREE.Group();
     root.add(body);
 
-    const torso = new THREE.Mesh(geos.torso, sharedMat);
-    torso.position.y = 0.84;
-    torso.castShadow = cast;
-    body.add(torso);
+    let rig: WorkerRig;
+    if (isMobile && geos.mobileBody) {
+      const mergedMesh = new THREE.Mesh(geos.mobileBody, sharedMat);
+      mergedMesh.castShadow = false;
+      body.add(mergedMesh);
+      rig = {
+        role,
+        root,
+        body,
+        head: null,
+        leftLeg: null,
+        rightLeg: null,
+        leftArm: null,
+        rightArm: null,
+      };
+    } else {
+      const torso = new THREE.Mesh(geos.torso, sharedMat);
+      torso.position.y = 0.84;
+      torso.castShadow = cast;
+      body.add(torso);
 
-    const head = new THREE.Mesh(geos.head, sharedMat);
-    head.position.set(0, 1.4, 0);
-    head.castShadow = cast;
-    body.add(head);
+      const head = new THREE.Mesh(geos.head, sharedMat);
+      head.position.set(0, 1.4, 0);
+      head.castShadow = cast;
+      body.add(head);
 
-    const leftLeg = new THREE.Mesh(geos.leg, sharedMat);
-    leftLeg.position.set(-0.11, 0.84, 0);
-    leftLeg.castShadow = cast;
-    body.add(leftLeg);
+      const leftLeg = new THREE.Mesh(geos.leg, sharedMat);
+      leftLeg.position.set(-0.11, 0.84, 0);
+      leftLeg.castShadow = cast;
+      body.add(leftLeg);
 
-    const rightLeg = new THREE.Mesh(geos.leg, sharedMat);
-    rightLeg.position.set(0.11, 0.84, 0);
-    rightLeg.castShadow = cast;
-    body.add(rightLeg);
+      const rightLeg = new THREE.Mesh(geos.leg, sharedMat);
+      rightLeg.position.set(0.11, 0.84, 0);
+      rightLeg.castShadow = cast;
+      body.add(rightLeg);
 
-    const leftArm = new THREE.Mesh(geos.leftArm, sharedMat);
-    leftArm.position.set(-0.275, 1.33, 0);
-    leftArm.castShadow = cast;
-    body.add(leftArm);
+      const leftArm = new THREE.Mesh(geos.leftArm, sharedMat);
+      leftArm.position.set(-0.275, 1.33, 0);
+      leftArm.castShadow = cast;
+      body.add(leftArm);
 
-    const rightArm = new THREE.Mesh(geos.rightArm, sharedMat);
-    rightArm.position.set(0.275, 1.33, 0);
-    rightArm.castShadow = cast;
-    body.add(rightArm);
+      const rightArm = new THREE.Mesh(geos.rightArm, sharedMat);
+      rightArm.position.set(0.275, 1.33, 0);
+      rightArm.castShadow = cast;
+      body.add(rightArm);
 
-    const scaffold = new THREE.Mesh(scaffoldGeo, sharedMat);
-    scaffold.position.set(0, 0, 0);
-    scaffold.visible = false;
-    scaffold.castShadow = cast;
-    scaffold.receiveShadow = true;
-    root.add(scaffold);
+      rig = {
+        role,
+        root,
+        body,
+        head,
+        leftLeg,
+        rightLeg,
+        leftArm,
+        rightArm,
+      };
+    }
 
     group.add(root);
-    const rig: WorkerRig = {
-      role,
-      root,
-      body,
-      head,
-      leftLeg,
-      rightLeg,
-      leftArm,
-      rightArm,
-      scaffold,
-    };
     rigs.set(id, rig);
     return rig;
   }
@@ -628,6 +645,8 @@ export function createWorkersMesh(isMobile = false): WorkersMeshController {
     if (!visible) return;
 
     const seen = new Set<number>();
+    let scaffoldCount = 0;
+
     for (const w of workers.workers) {
       seen.add(w.id);
       const rig = getOrCreateRig(w.id, w.role);
@@ -641,13 +660,31 @@ export function createWorkersMesh(isMobile = false): WorkersMeshController {
 
       // Keep floor-1 scaffold slightly forward/offset cleanly from slab lip.
       const depthOffset = w.floor === 1 ? 0.68 : 0.62;
-      rig.root.position.set(x, footY, planeFrontZ + depthOffset);
+      const worldZ = planeFrontZ + depthOffset;
+      rig.root.position.set(x, footY, worldZ);
       rig.body.position.y = walkBob;
       rig.body.rotation.y = w.facingAngle;
       rig.body.rotation.z = isWalking ? Math.sin(w.bobPhase) * 0.032 : 0;
 
-      // Show steel scaffold underneath boots whenever elevated above the lower slab.
-      rig.scaffold.visible = elevationRows >= 0.45;
+      // Batch elevated steel scaffolds into ONE InstancedMesh.
+      if (elevationRows >= 0.45 && scaffoldCount < WORKERS.maxActiveWorkers) {
+        tempMat.makeTranslation(x, footY, worldZ);
+        scaffoldMesh.setMatrixAt(scaffoldCount, tempMat);
+        scaffoldCount += 1;
+      }
+
+      if (!rig.head || !rig.leftLeg || !rig.rightLeg || !rig.leftArm || !rig.rightArm) {
+        // Mobile merged single-mesh rig: animate recoil/tilt cleanly on body.
+        if (w.tonkTimer > 0) {
+          const tNorm = w.tonkTimer / WORKERS.tonkDurationSeconds;
+          rig.body.rotation.x = Math.sin(w.tonkTimer * 34) * 0.16 * tNorm;
+        } else if (w.activity === 'patch') {
+          rig.body.rotation.x = -0.06 + Math.sin(w.trowelPhase) * 0.05;
+        } else {
+          rig.body.rotation.x = 0;
+        }
+        continue;
+      }
 
       if (w.tonkTimer > 0) {
         // Comic springy helmet-tonk recoil (no injury, no blood).
@@ -693,6 +730,9 @@ export function createWorkersMesh(isMobile = false): WorkersMeshController {
       }
     }
 
+    scaffoldMesh.count = scaffoldCount;
+    scaffoldMesh.instanceMatrix.needsUpdate = true;
+
     for (const [id, rig] of rigs.entries()) {
       if (!seen.has(id)) {
         rig.root.visible = false;
@@ -717,6 +757,7 @@ export function createWorkersMesh(isMobile = false): WorkersMeshController {
       geos.leg.dispose();
       geos.leftArm.dispose();
       geos.rightArm.dispose();
+      geos.mobileBody?.dispose();
     }
     roleGeos.clear();
     scaffoldGeo.dispose();

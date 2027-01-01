@@ -14,7 +14,8 @@
     "preview": "vite preview",
     "assets": "/Applications/Blender.app/Contents/MacOS/Blender --background --python tools/blender/blockout.py && /Applications/Blender.app/Contents/MacOS/Blender --background --python tools/blender/dress_scene.py",
     "test": "vitest run",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "test:e2e:webkit": "playwright test --browser=webkit"
   },
   "dependencies": {
     "@dimforge/rapier3d-compat": "^0.21.0",

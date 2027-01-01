@@ -154,9 +154,37 @@ After tuning pass 2 (`CELL_HP 3/5/13/18`, `CELL_SCRAP 2/3/8/10`, costs `160/380/
     - Budgets (headless Chromium): desktop `0%` `102,996` tris / **`72` draw calls**, desktop `35%` `101,892` tris / **`81` draw calls** (`<= 350k / 150`); mobile `390×844` `88,233` tris / **`70` draw calls** (`<= 150k / 80`).
     - Visually inspected: `m5-dressed-0pct.png`, `m5-dressed-35pct.png`, `m2-50pct.png`, `m2-100pct.png`, `m5-dressed-mobile.png`, `m6-clip-mid.png`.
 
+- **Audit Faz 4 (economy rebalance, `?workers=1` gravity/spacing/raycast/mobile fixes, auto-quality, gulet OG/clip, cleanup):**
+  - Rebalanced scrap economy in `src/sim/balance.ts`: `heavy_head` `65→75`, `salvage_bonus` `150→220` (`1.5×→1.35×` scrap, `1.0→0.65` collapse rate), `sledgehammer` `260→480`, `jackhammer` `580→1250` (`total cost 1,055 → 2,025`).
+  - **Before/After 50-Seed Bot Balance Table (Faz 4)**:
+    | Variant | Stuck | Med 25% | Med 50% | Med 100% | Min–Max 100% | Avg Scrap/Spent | Unused |
+    | --- | --- | --- | --- | --- | --- | --- | --- |
+    | `greedy` (before) | 0 | 41.3s | 72.1s | 134.1s | 114–167s | 12222/1055 | none |
+    | `greedy` (after) | 0 | 53.6s | 79.6s | 146.7s | 113–174s | 10422/2025 | none |
+    | `random` (before) | 0 | 139.5s | 185.1s | 246.2s | 209–277s | 5516/1055 | none |
+    | `random` (after) | 0 | 142.7s | 189.3s | 259.9s | 218–289s | 4446/2025 | none |
+    | `slow` (before) | 0 | 169.9s | 225.2s | 315.0s | 234–345s | 5520/1055 | none |
+    | `slow` (after) | 0 | 178.2s | 234.1s | 321.8s | 286–354s | 4448/2025 | none |
+    | `greedy ?workers=1` (after) | 0 | 41.3s | 50.0s | 108.7s | 74–158s | 8497/2025 | none |
+  - Fixed `?workers=1` logic & rendering:
+    - `src/sim/wall.ts`: `planNightPatches()` now uses true gravity-aware `virtualSpan` propagation (never hangs upside-down from `row + 1` or exceeds `brickMaxOverhang`).
+    - `src/sim/workers.ts`: day clock stays paused before first broken brick; `pickDamageInspectCol` & `inspect` state enforce same-floor lateral spacing so workers never overlap.
+    - `src/render/renderer.ts`: `raycastWall()` now intersects active workers at their true 3D front Z plane before the wall plane, fixing perspective parallax misses on workers (caught & proven by `m7-workers.spec.ts`).
+    - `src/render/workersMesh.ts` + new `src/render/mergeColoredParts.ts`: shared vertex-color helper across `siteProps` and `workersMesh`, batched all scaffolds into 1 `InstancedMesh`, and merged mobile worker limbs into 1 mesh per worker.
+  - Added 3-tier automatic quality scaling (`high`/`medium`/`low`) in `src/render/renderer.ts`, `src/ui/perfOverlay.ts`, and `src/main.ts` (2s sampling windows, skips automated `navigator.webdriver` runs).
+  - Upgraded `public/og-image.png` (`tools/release/capture-og.mjs` + `setGuletPhaseForCapture(0.39)`): hero two-mast wooden gulet dead-center inside jagged brick & rebar hole with Aegean `FOR SALE · $120K → $520K` plaque badge; tightened `?clip=1` opening hold (`1.5s → 0.5s`); added optional `VITE_SITE_URL` absolute `og:image` rewrite in `vite.config.ts`.
+  - Cleanup & docs: extracted `src/platform/webStorage.ts` (shared by `standalone.ts` and `itch.ts`), added dark-mode CSS & clarified analytics storage text in `public/privacy.html`, updated `docs/CREDITS.md` and `.env.example` (`0.8.0`), and added `test:e2e:webkit` script in `package.json`.
+  - **Verified**:
+    - `npm run typecheck`: PASS (`0` errors, `noUnusedLocals: true`).
+    - `npm test`: PASS (`34/34` Vitest tests across 7 files including gravity-only night patch test + paused idle day clock).
+    - `npm run release:all`: `AUDIT PASS` on `web` (`critical_gz=2.40 MiB`), `itch` (`3.14 MiB` zip), and `crazygames` (`3.14 MiB` zip).
+    - `npm run test:e2e`: `11/12` full run + `1/1` `m7-workers.spec.ts` PASS after worker front-Z raycast fix (`0` console errors, `0` warnings; `[hammer-check] dist=4.7px`; desktop `102.9k/72`–`101.9k/81`, mobile `88.2k/70`, `?workers=1` desktop `121.4k/108`).
+    - Visually inspected: `public/og-image.png`, `m7-workers-day.png`, `m7-workers-patched.png`, `m6-clip-mid.png`.
+
 ## Next
-- **Faz 4 (after Caner OK):** Economy rebalancing (fix `12.2k / 1.055` scrap inflation), 3-tier auto-quality (`high`/`medium`/`low`), `?workers=1` patch support/day-start/overlap/mobile draw-call fixes, new gulet-centered `og-image.png` & explosive `?clip=1`, modular cleanup (`toolsMesh.ts`, `mergeColoredParts.ts`, `privacy.html`, `CREDITS.md`, WebKit E2E config).
-- Real-device `?perf` FPS check by Caner on Mac (`60 fps`) and phone (`30 fps`) and live publishing per `docs/RELEASE.md`.
+- Real-device `?perf` FPS check by Caner on Mac (`60 fps`) and phone (`30 fps`) at `http://127.0.0.1:5173/?perf`, plus A/B playtest of `http://127.0.0.1:5173/?workers=1&perf`.
+- Optional WebKit E2E check (`npm run test:e2e:webkit`) once WebKit browser binary is installed.
+- Live publishing (when Caner is ready): follow `docs/RELEASE.md` for Cloudflare Pages / Workers Static Assets (free, no card), itch.io ZIP, and CrazyGames ZIP.
 
 ## Known Problems
 - Headless Chromium FPS numbers are software-rendered (SwiftShader) and are not valid real-device benchmarks.

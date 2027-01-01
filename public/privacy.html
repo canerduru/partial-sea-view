@@ -54,6 +54,30 @@
       a {
         color: #0f4c81;
       }
+      @media (prefers-color-scheme: dark) {
+        body {
+          background: #0f172a;
+          color: #e2e8f0;
+        }
+        main {
+          background: #1e293b;
+          border-color: #334155;
+        }
+        h2 {
+          border-bottom-color: #334155;
+        }
+        .draft-note {
+          background: #422006;
+          color: #fde68a;
+        }
+        code {
+          background: #0f172a;
+          color: #f1f5f9;
+        }
+        a {
+          color: #7dd3fc;
+        }
+      }
     </style>
   </head>
   <body>
@@ -93,8 +117,9 @@
         </li>
         <li>
           <strong>If you choose "No" (or start playing without choosing):</strong>
-          no browser storage is written. PostHog runs in cookieless mode and
-          counts only daily anonymous totals (no cross-day tracking).
+          no analytics storage is written (only optional local sound/language
+          UI preferences). PostHog runs in cookieless mode and counts only daily
+          anonymous totals (no cross-day tracking).
         </li>
         <li>
           <strong>Portal builds (itch.io, CrazyGames):</strong> always run in
@@ -134,7 +159,8 @@
         </li>
         <li>
           <strong>"Hayır" seçerseniz (veya seçmeden oynamaya başlarsanız):</strong>
-          tarayıcıya hiçbir veri yazılmaz. PostHog çerezsiz (cookieless) modda
+          hiçbir analitik verisi tarayıcıya yazılmaz (yalnızca isteğe bağlı
+          ses/dil arayüz tercihleri). PostHog çerezsiz (cookieless) modda
           yalnızca günlük anonim toplamları sayar.
         </li>
         <li>

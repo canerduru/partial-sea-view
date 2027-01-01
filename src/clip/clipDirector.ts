@@ -77,37 +77,37 @@ export function createClipDirector(): ClipDirector {
     const events: SimEvent[] = [];
     clipTick += 1;
 
-    // 0.0 – 1.5s: Hold intact wall with opening line.
-    if (clipTick < 90) {
+    // 0.0 – 0.5s: Crisp opening hook straight into first smash.
+    if (clipTick < 30) {
       events.push(...stepSim(sim));
       return events;
     }
 
-    // 5.5s: Upgrade to sledgehammer for dramatic mid-clip strikes.
-    if (clipTick >= 330 && !boughtHeavy) {
+    // 4.5s: Upgrade to sledgehammer for dramatic mid-clip strikes.
+    if (clipTick >= 270 && !boughtHeavy) {
       boughtHeavy = true;
       events.push(...ensureBuy(sim, 'heavy_head'));
     }
-    if (clipTick >= 330 && !boughtSledge) {
+    if (clipTick >= 270 && !boughtSledge) {
       boughtSledge = true;
       events.push(...ensureBuy(sim, 'sledgehammer'));
       events.push(...selectTool(sim, 'sledgehammer'));
     }
 
-    // 8.0s: Switch to jackhammer to smash through remaining structure.
-    if (clipTick >= 480 && !boughtJack) {
+    // 7.5s: Switch to jackhammer to smash through remaining structure.
+    if (clipTick >= 450 && !boughtJack) {
       boughtJack = true;
       events.push(...ensureBuy(sim, 'jackhammer'));
       events.push(...selectTool(sim, 'jackhammer'));
     }
 
-    // 1.5 – 13.5s: Pace real sim hits so sea opens steadily and hits 100% before 13.5s.
+    // 0.5 – 13.5s: Pace real sim hits so sea opens steadily and hits 100% before 13.5s.
     if (clipTick < 810 && sim.state.wall.seaViewPercent < 100) {
       const phase =
-        clipTick < 480 ? 'center' : clipTick < 660 ? 'support' : 'any';
+        clipTick < 450 ? 'center' : clipTick < 640 ? 'support' : 'any';
 
       // Accelerate strike cadence inside the 15s trailer timeline so the sea opens dramatically.
-      const subSteps = clipTick < 330 ? 8 : clipTick < 630 ? 14 : 24;
+      const subSteps = clipTick < 270 ? 10 : clipTick < 600 ? 16 : 26;
       for (let i = 0; i < subSteps; i += 1) {
         if (sim.state.wall.seaViewPercent >= 100) break;
         const target = pickTarget(sim, phase);
