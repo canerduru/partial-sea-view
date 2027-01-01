@@ -80,11 +80,15 @@ test('desktop M2 full loop: feel, shop upgrades, FOR SALE, evening tea ending, i
   await expect(page.locator('.sea-view-value')).toHaveText('0%');
   await page.screenshot({ path: 'test-results/m2-0pct.png' });
 
-  // Verify settings toggles work cleanly (Mute + Reduce Shake).
+  // Verify settings toggles work cleanly (Mute + Settings popover Shake + Escape close).
   await page.getByRole('button', { name: /Sound On/i }).click();
   await expect(page.getByRole('button', { name: /Sound Off/i })).toBeVisible();
+  await page.locator('[data-action="toggle-settings"]').click();
+  await expect(page.locator('.settings-popover')).toBeVisible();
   await page.getByRole('button', { name: /Shake On/i }).click();
   await expect(page.getByRole('button', { name: /Shake Off/i })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.settings-popover')).toBeHidden();
 
   // Foreground plant blocks hits behind it.
   await page.mouse.move(85, 635);
@@ -371,6 +375,20 @@ test.describe('mobile viewport', () => {
     expect(state!.totalScrapEarned).toBeGreaterThan(0);
     expect(stats!.triangles).toBeLessThanOrEqual(150_000);
     expect(stats!.drawCalls).toBeLessThanOrEqual(80);
+
+    // Verify ALL 5 quick-shop slots fit inside 390 px with >= 44 px height and zero clipping.
+    const quickBtns = page.locator('.quick-shop-bar .quick-slot-btn');
+    await expect(quickBtns).toHaveCount(5);
+    for (let i = 0; i < 5; i += 1) {
+      const box = await quickBtns.nth(i).boundingBox();
+      expect(box).not.toBeNull();
+      expect(box!.height).toBeGreaterThanOrEqual(44);
+      expect(box!.x).toBeGreaterThanOrEqual(0);
+      expect(box!.x + box!.width).toBeLessThanOrEqual(390);
+    }
+    const perfBox = await page.locator('.perf-overlay').boundingBox();
+    const barBox = await page.locator('.quick-shop-bar').boundingBox();
+    expect(perfBox!.y + perfBox!.height).toBeLessThanOrEqual(barBox!.y);
 
     // Verify shop toggle meets >= 44 px touch target and opens cleanly on mobile.
     const shopBox = await page.locator('.shop-toggle-btn').boundingBox();

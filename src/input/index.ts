@@ -24,14 +24,21 @@ export function createInputController(canvas: HTMLCanvasElement): InputControlle
   let holding = false;
   let queuedTrigger = false;
   let activePointerId: number | null = null;
+  let cachedRect = canvas.getBoundingClientRect();
+
+  const refreshRect = (): void => {
+    cachedRect = canvas.getBoundingClientRect();
+  };
 
   function updateNdc(event: PointerEvent): void {
-    const rect = canvas.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) {
+    if (cachedRect.width <= 0 || cachedRect.height <= 0) {
+      refreshRect();
+    }
+    if (cachedRect.width <= 0 || cachedRect.height <= 0) {
       return;
     }
-    ndcX = ((event.clientX - rect.left) / rect.width) * 2 - 1;
-    ndcY = -(((event.clientY - rect.top) / rect.height) * 2 - 1);
+    ndcX = ((event.clientX - cachedRect.left) / cachedRect.width) * 2 - 1;
+    ndcY = -(((event.clientY - cachedRect.top) / cachedRect.height) * 2 - 1);
     pointerInside = true;
   }
 
@@ -89,6 +96,8 @@ export function createInputController(canvas: HTMLCanvasElement): InputControlle
   canvas.addEventListener('pointercancel', releasePointer, { passive: true });
   canvas.addEventListener('pointerleave', onPointerLeave, { passive: true });
   window.addEventListener('blur', clearHold);
+  window.addEventListener('resize', refreshRect, { passive: true });
+  window.addEventListener('scroll', refreshRect, { passive: true });
   document.addEventListener('visibilitychange', onVisibilityChange);
 
   function consumeFrameInput(): FrameInput {
@@ -110,6 +119,8 @@ export function createInputController(canvas: HTMLCanvasElement): InputControlle
     canvas.removeEventListener('pointercancel', releasePointer);
     canvas.removeEventListener('pointerleave', onPointerLeave);
     window.removeEventListener('blur', clearHold);
+    window.removeEventListener('resize', refreshRect);
+    window.removeEventListener('scroll', refreshRect);
     document.removeEventListener('visibilitychange', onVisibilityChange);
   }
 

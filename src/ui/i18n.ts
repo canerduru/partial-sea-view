@@ -13,8 +13,11 @@ export interface Translations {
   forSaleBadge: string;
   scrapLabel: string;
   tapHint: string;
+  tapHintTouch: string;
   loading: string;
+  settingsLabel: string;
   shopButton: string;
+  shopShortLabel: string;
   shopTitle: string;
   shopClose: string;
   toolsHeading: string;
@@ -58,9 +61,12 @@ export interface Translations {
   interestSaved: string;
   playAgain: string;
   tiers: Record<ListingTierId, string>;
+  tierQuips: Partial<Record<ListingTierId, string>>;
   toolNames: Record<ToolId, string>;
+  shortToolNames: Record<ToolId, string>;
   toolDesc: Record<ToolId, string>;
   upgradeNames: Record<UpgradeId, string>;
+  shortUpgradeNames: Record<UpgradeId, string>;
   upgradeDesc: Record<UpgradeId, string>;
 }
 
@@ -71,8 +77,11 @@ const EN: Translations = {
   forSaleBadge: 'FOR SALE',
   scrapLabel: 'Scrap',
   tapHint: 'Click or hold on the wall',
+  tapHintTouch: 'Tap or hold on the wall',
   loading: 'Loading...',
+  settingsLabel: 'Settings',
   shopButton: "Rıza's Hardware",
+  shopShortLabel: 'Shop',
   shopTitle: "Rıza's Hardware",
   shopClose: 'Close',
   toolsHeading: 'Tools',
@@ -132,10 +141,20 @@ const EN: Translations = {
     sea_view: 'Sea view',
     full_sea_view: 'Full sea view',
   },
+  tierQuips: {
+    partial_sea_view: 'Agent updated listing: "Peek of Aegean charm!"',
+    sea_view: 'Agent deleted "cozy" and added "panoramic".',
+    full_sea_view: 'Estate agent is crying tears of commission.',
+  },
   toolNames: {
     hammer: 'Hammer',
     sledgehammer: 'Sledgehammer',
     jackhammer: 'Jackhammer',
+  },
+  shortToolNames: {
+    hammer: 'Hammer',
+    sledgehammer: 'Sledge',
+    jackhammer: 'Jack',
   },
   toolDesc: {
     hammer: 'Starter brick breaker.',
@@ -147,6 +166,12 @@ const EN: Translations = {
     jackhammer: 'Jackhammer',
     heavy_head: 'Heavy Head',
     salvage_bonus: 'Scrap Savvy',
+  },
+  shortUpgradeNames: {
+    sledgehammer: 'Sledge',
+    jackhammer: 'Jack',
+    heavy_head: '+35%',
+    salvage_bonus: '+50%',
   },
   upgradeDesc: {
     sledgehammer: 'Heavy swing, wide splash.',
@@ -163,8 +188,11 @@ const TR: Translations = {
   forSaleBadge: 'SATILIK',
   scrapLabel: 'Hurda',
   tapHint: 'Duvara tıkla veya basılı tut',
+  tapHintTouch: 'Duvara dokun veya basılı tut',
   loading: 'Yükleniyor...',
+  settingsLabel: 'Ayarlar',
   shopButton: 'Rıza Hırdavat',
+  shopShortLabel: 'Dükkan',
   shopTitle: 'Rıza Hırdavat',
   shopClose: 'Kapat',
   toolsHeading: 'Aletler',
@@ -224,7 +252,17 @@ const TR: Translations = {
     sea_view: 'Deniz manzarası',
     full_sea_view: 'Tam deniz manzarası',
   },
+  tierQuips: {
+    partial_sea_view: 'Emlakçı ilanı güncelledi: "Ucundan Ege esintisi!"',
+    sea_view: 'Emlakçı "şirin" kelimesini silip "panoramik" yazdı.',
+    full_sea_view: 'Emlakçı komisyon sevincinden ağlıyor.',
+  },
   toolNames: {
+    hammer: 'Çekiç',
+    sledgehammer: 'Balyoz',
+    jackhammer: 'Hilti',
+  },
+  shortToolNames: {
     hammer: 'Çekiç',
     sledgehammer: 'Balyoz',
     jackhammer: 'Hilti',
@@ -239,6 +277,12 @@ const TR: Translations = {
     jackhammer: 'Hilti',
     heavy_head: 'Ağır Başlık',
     salvage_bonus: 'Hurda Ustası',
+  },
+  shortUpgradeNames: {
+    sledgehammer: 'Balyoz',
+    jackhammer: 'Hilti',
+    heavy_head: '+%35',
+    salvage_bonus: '+%50',
   },
   upgradeDesc: {
     sledgehammer: 'Ağır darbe, geniş etki.',

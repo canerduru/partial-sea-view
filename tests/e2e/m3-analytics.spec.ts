@@ -78,7 +78,8 @@ test('consent bar, implicit No on first hit, ?debug=events panel, and settings t
   expect(afterHit!.events.some((e) => e.name === 'game_ready')).toBe(true);
   expect(afterHit!.events.some((e) => e.name === 'first_hit')).toBe(true);
 
-  // Toggle stats consent in settings -> granted.
+  // Toggle stats consent inside Settings popover -> granted.
+  await page.locator('[data-action="toggle-settings"]').click();
   await page.locator('[data-action="toggle-stats"]').click();
   const afterToggle = await page.evaluate(
     () => (window as DebugWindow).__PSV_DEBUG__?.getAnalyticsState() ?? null

@@ -123,9 +123,23 @@ After tuning pass 2 (`CELL_HP 3/5/13/18`, `CELL_SCRAP 2/3/8/10`, costs `160/380/
     - `npm run test:e2e`: `12/12` PASS (`2.2m`, `0` console errors, `0` warnings; `[hammer-check] dist=4.0px`; desktop `100.5k/80`, mobile `86.6k/71`, `?workers=1` `116.7k/106`).
     - Visually inspected: `m3-consent.png` (confirmed `build_version: 0.7.1`, `input_type: "mouse"`) and `m5-dressed-0pct.png`.
 
+- **Audit Faz 2 (Aegean Estate & Hardware HUD redesign, zero DOM churn, mobile 390px fit, WCAG):**
+  - Replaced dark slate SaaS HUD pills with warm sunlit cream/terracotta/Aegean-blue/brass **Real-Estate Plaque & Hardware** theme in `src/style.css` and `src/ui/hud.ts`.
+  - Merged top-left `FOR SALE` card, price (`$120,000` → `$520,000`), and Aegean-blue `Sea View` progress bar into one unified plaque with a warm brass `Scrap` pill underneath.
+  - Decluttered top-right from 5 dev buttons to **2 controls** (`Sound On/Off` + `⚙` Settings popover containing Shake, EN/TR, Stats toggle, Privacy link). Clicking outside or pressing `Escape` closes overlays.
+  - Moved the non-blocking GDPR consent bar off the center wall to bottom-right cleanly above the dock (equal `>= 44px` Yes/No + Privacy link).
+  - Eliminated ALL per-frame DOM rebuilds (`innerHTML = ''` removed) in both `.quick-shop-bar` and `.shop-drawer`: persistent rows/buttons created once with primitive dirty-checking, smooth `.quick-progress` animation, and zero swallowed clicks. Integrated `.shop-toggle-btn` right into the bottom Rıza dock (no duplicate pulsing shop control).
+  - Fixed mobile `390×844` layout: 5-slot + `🧰` CSS grid fits cleanly with zero horizontal clipping, hides `[1–5]` key badges under touch/coarse pointer, shows short mobile labels + touch-specific `"Tap or hold"` hint, and moves `.perf-overlay` / `.debug-events-panel` cleanly above the dock.
+  - Added dry-humor real-estate tier quips (`15%`/`50%`/`90%`), postcard-styled ending stamp, `input/index.ts` cached `getBoundingClientRect()`, `prefers-reduced-motion` default & CSS guard, `:focus-visible`, ARIA roles/labels (`progressbar`, `dialog`, `aria-pressed`, `aria-expanded`, `aria-live`), and toast timer cleanup.
+  - **Verified**:
+    - `npm run typecheck`: PASS (`0` errors).
+    - `npm test`: PASS (`33/33` Vitest tests across 7 files).
+    - `npm run release:all`: `AUDIT PASS` on `web` (`critical_gz=2.27 MiB`), `itch` (`3.01 MiB` zip), and `crazygames` (`3.01 MiB` zip).
+    - `npm run test:e2e`: `12/12` PASS (`2.2m`, `0` console errors, `0` warnings; `[hammer-check] dist=7.6px`; added mobile 5-slot zero-clipping & `.perf-overlay` non-overlap checks + `Escape` settings popover test).
+    - Visually inspected: `m5-dressed-0pct.png`, `m5-dressed-35pct.png`, `m2-100pct.png`, `m2-ending.png`, `m5-dressed-mobile.png`, `m2-mobile.png`, `m3-consent.png`.
+
 ## Next
-- **Faz 2 (after Caner OK):** Aegean-themed HUD redesign & declutter, zero per-frame DOM thrash (`innerHTML` removal), mobile `390×844` quick-shop bar & `?perf` / `?debug=events` placement, accessibility (`:focus-visible`, ARIA, `Escape`), and dry-humor real-estate tier quips.
-- **Faz 3:** 3D art jump (gloved sledgehammer/jackhammer hands, jagged multi-brick wall variants, organic plaster wear, bent rebar, rising rubble pile, warmer foreground & mobile portrait framing, dynamic Aegean waves/breeze audio).
+- **Faz 3 (after Caner OK):** 3D art jump (gloved sledgehammer/jackhammer hands, jagged multi-brick wall variants, organic plaster wear, bent rebar, rising rubble pile, warmer foreground & mobile portrait framing, dynamic Aegean waves/breeze audio).
 - **Faz 4:** Economy rebalancing, 3-tier auto-quality, `?workers=1` patch/draw-call fixes, new gulet-centered `og-image.png` & `?clip=1`, modular cleanup, WebKit E2E.
 - Real-device `?perf` FPS check by Caner on Mac (`60 fps`) and phone (`30 fps`) and live publishing per `docs/RELEASE.md`.
 

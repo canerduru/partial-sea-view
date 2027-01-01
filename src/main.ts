@@ -137,7 +137,13 @@ async function start(): Promise<void> {
         ? 'en'
         : platform.getLanguage();
   let text = getTranslations(locale);
-  let reduceShake = platform.storageGet('psv_reduce_shake') === '1';
+  const storedShake = platform.storageGet('psv_reduce_shake');
+  let reduceShake =
+    storedShake !== null
+      ? storedShake === '1'
+      : typeof window !== 'undefined' &&
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   const inputType = platform.isMobile() ? 'touch' : 'mouse';
   const analytics = clipMode
@@ -352,7 +358,7 @@ async function start(): Promise<void> {
       renderer?.resetVisuals(sim.state.wall);
       syncHud();
     },
-  });
+  }, platform.isMobile());
   hud.setClipMode(clipMode);
   hud.setLoading(true);
 
@@ -584,6 +590,16 @@ async function start(): Promise<void> {
   };
 
   const handleKeyDown = (event: KeyboardEvent): void => {
+    if (
+      event.target instanceof HTMLInputElement ||
+      event.target instanceof HTMLTextAreaElement
+    ) {
+      return;
+    }
+    if (event.key === 'Escape') {
+      hud.closeOverlays();
+      return;
+    }
     if (
       clipMode ||
       sim.state.economy.endingPhase !== 'playing' ||
