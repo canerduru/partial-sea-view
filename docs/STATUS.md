@@ -224,6 +224,10 @@ After tuning pass 2 (`CELL_HP 3/5/13/18`, `CELL_SCRAP 2/3/8/10`, costs `160/380/
     - `npx playwright test tests/e2e/m5-dressed.spec.ts tests/e2e/smoke.spec.ts`: `4/4` PASS (`1.0m`, `0` console errors, `[hammer-check] dist=8.2px`, mobile `96.1k/72`).
     - Visually inspected: `test-results/m5-dressed-mobile.png` (clean wall with zero pan button clutter).
 
+- **Worker strike-2 confiscation tuning (`30s → 6s`)**:
+  - Lowered `WORKERS.strike2ConfiscateSeconds` in `src/sim/balance.ts` from `30` to `6` so players aren't locked out long enough to quit; updated EN/TR strike-2 toast text in `src/ui/i18n.ts` and assertions in `tests/sim/workers.test.ts` and `tests/e2e/m7-workers.spec.ts`.
+  - **Verified**: `npm run typecheck` PASS, `npm test` `34/34` PASS, `npm run build:web` `AUDIT PASS` (`critical_gz=2.40 MiB`), `npx playwright test tests/e2e/m7-workers.spec.ts` `1/1` PASS (`18.6s`, `121.4k tris / 108 draws`).
+
 ## Next
 - Real-device `?perf` FPS check by Caner on Mac (`60 fps`) and phone (`30 fps`) at `http://127.0.0.1:5173/?perf`, plus A/B playtest of `http://127.0.0.1:5173/?workers=1&perf`.
 - Optional WebKit E2E check (`npm run test:e2e:webkit`) once WebKit browser binary is installed.

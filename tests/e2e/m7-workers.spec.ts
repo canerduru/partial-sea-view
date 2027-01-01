@@ -156,7 +156,7 @@ test('?workers=1 prototype: patrol, 3-strike penalties, night patch, and 1-hit 2
   expect(afterS1!.strikesThisDay).toBe(1);
   expect(afterS1!.scrap).toBeLessThanOrEqual(s1Pre!.scrap);
 
-  // Strike 2 on worker: -25% scrap + 30s tool confiscation.
+  // Strike 2 on worker: -25% scrap + 6s tool confiscation.
   const wPt2 = await page.evaluate(
     () => (window as DebugWindow).__PSV_DEBUG__?.getWorkerScreenPoint(1) ?? null
   );
@@ -169,10 +169,10 @@ test('?workers=1 prototype: patrol, 3-strike penalties, night patch, and 1-hit 2
     return dbg?.getState() ?? null;
   });
   expect(duringConf!.strikesThisDay).toBe(2);
-  expect(duringConf!.confiscatedSeconds).toBeGreaterThan(20);
+  expect(duringConf!.confiscatedSeconds).toBeGreaterThan(3);
   await expect(page.locator('.worker-chip')).toContainText(/confiscated/i);
 
-  // Advance past 30s confiscation cleanly, then wait one rAF so workersMesh syncs to live sim pos.
+  // Advance past 6s confiscation cleanly, then wait one rAF so workersMesh syncs to live sim pos.
   await page.evaluate(() => {
     (window as DebugWindow).__PSV_DEBUG__?.advanceCooldownForTest(2000);
   });

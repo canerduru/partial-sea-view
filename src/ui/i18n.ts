@@ -118,7 +118,7 @@ const EN: Translations = {
     strike === 1
       ? `Helmet TONK! -${scrapLost} scrap (-10%)`
       : strike === 2
-        ? `Helmet TONK! -${scrapLost} scrap & tool confiscated 30s`
+        ? `Helmet TONK! -${scrapLost} scrap & tool confiscated 6s`
         : '3rd strike! Day ended early',
   workerArrivedToast: 'Site worker showed up to inspect!',
   nightPatchToast: (count) =>
@@ -231,7 +231,7 @@ const TR: Translations = {
     strike === 1
       ? `Kask TONK! -${scrapLost} hurda (-%10)`
       : strike === 2
-        ? `Kask TONK! -${scrapLost} hurda & 30sn el koyma`
+        ? `Kask TONK! -${scrapLost} hurda & 6sn el koyma`
         : '3. ihlal! Gün erken bitti',
   workerArrivedToast: 'Şantiye işçisi hasarı incelemeye geldi!',
   nightPatchToast: (count) =>

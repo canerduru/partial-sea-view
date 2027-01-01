@@ -104,7 +104,7 @@ describe('workers mode (M7 ?workers=1)', () => {
     );
   });
 
-  it('enforces 3-strike worker penalty (-10%, -25% & 30s confiscation, 3rd ends day) and ignores debris', () => {
+  it('enforces 3-strike worker penalty (-10%, -25% & 6s confiscation, 3rd ends day) and ignores debris', () => {
     const sim = createSim(7, { workersEnabled: true });
 
     // Force seaViewPercent >= 5% and brokenCells = 25 so worker 1 spawns on patrol.
@@ -146,7 +146,7 @@ describe('workers mode (M7 ?workers=1)', () => {
     // Clear cooldown and tonk timer.
     advanceIdle(sim, 120);
 
-    // Strike 2: -25% scrap + 30s tool confiscation.
+    // Strike 2: -25% scrap + 6s tool confiscation.
     const strike2Events = [];
     for (let i = 0; i < 40; i += 1) {
       const evs = stepSim(sim, {
@@ -162,7 +162,7 @@ describe('workers mode (M7 ?workers=1)', () => {
     expect(s2 && s2.type === 'worker_hit' ? s2.strike : 0).toBe(2);
     expect(s2 && s2.type === 'worker_hit' ? s2.scrapLost : 0).toBe(225);
     expect(sim.state.economy.scrap).toBe(675);
-    expect(sim.state.workers.confiscatedSeconds).toBeGreaterThan(28);
+    expect(sim.state.workers.confiscatedSeconds).toBeGreaterThan(4);
 
     // During confiscation, swings are completely blocked.
     const blocked = stepSim(sim, {

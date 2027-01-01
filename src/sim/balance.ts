@@ -217,7 +217,7 @@ export const WORKERS = {
   hitboxHalfRows: 1.85,
   strike1ScrapLossRatio: 0.1,
   strike2ScrapLossRatio: 0.25,
-  strike2ConfiscateSeconds: 30,
+  strike2ConfiscateSeconds: 6,
   tonkDurationSeconds: 0.75,
   spawnRoster: [
     { id: 1, role: 'mason' as const, floor: 0 as const, minBroken: 1, minViewPct: 0, speedMult: 1.0, defaultCol: 8 },
