@@ -29,9 +29,13 @@ export interface AudioOptions {
   onMuteChange?: (muted: boolean) => void;
 }
 
+const SILENT_WAV_DATA_URI =
+  'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
+
 export function createAudioController(options: AudioOptions = {}): AudioController {
   let muted = options.initialMuted ?? false;
   let iosUnlocked = false;
+  let silentAudio: HTMLAudioElement | null = null;
   let ctx: AudioContext | null = null;
   let masterGain: GainNode | null = null;
   let noiseBuffer: AudioBuffer | null = null;
@@ -144,6 +148,23 @@ export function createAudioController(options: AudioOptions = {}): AudioControll
     } catch {
       // Ignore on browsers without navigator.audioSession.
     }
+    if (typeof Audio !== 'undefined') {
+      try {
+        if (!silentAudio) {
+          silentAudio = new Audio(SILENT_WAV_DATA_URI);
+          silentAudio.loop = true;
+          silentAudio.setAttribute('playsinline', '');
+          silentAudio.volume = 0.01;
+        }
+        if (silentAudio.paused) {
+          silentAudio.play().catch(() => {
+            // Safe to ignore autoplay rejections until next gesture.
+          });
+        }
+      } catch {
+        // Safe to ignore on restricted hosts.
+      }
+    }
     const context = ensureContext();
     if (!context) {
       return;
@@ -187,6 +208,12 @@ export function createAudioController(options: AudioOptions = {}): AudioControll
     }
     if (!muted) {
       unlock();
+    } else {
+      try {
+        silentAudio?.pause();
+      } catch {
+        // Safe to ignore.
+      }
     }
     options.onMuteChange?.(muted);
   }
@@ -514,6 +541,12 @@ export function createAudioController(options: AudioOptions = {}): AudioControll
     ambientSource = null;
     ambientLfo = null;
     ambientGain = null;
+    try {
+      silentAudio?.pause();
+    } catch {
+      // Ignore pause errors.
+    }
+    silentAudio = null;
     if (ctx) {
       ctx.close().catch(() => {
         // Ignore close errors.

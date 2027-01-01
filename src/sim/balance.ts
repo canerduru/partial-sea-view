@@ -179,15 +179,15 @@ export const CRACK_DECALS = {
 export const CAMERA_PARALLAX = {
   maxOffsetX: 0.16,
   maxOffsetY: 0.09,
-  touchLookMinX: -4.6,
-  touchLookMaxX: 5.4,
-  touchLookMinY: -2.6,
-  touchLookMaxY: 2.6,
+  touchLookMinX: -5.4,
+  touchLookMaxX: 6.2,
+  touchLookMinY: -2.8,
+  touchLookMaxY: 2.8,
   smoothing: 8.0,
   minLandscapeAspect: 1.35,
   baseFov: 44.1,
   minUltrawideFov: 36,
-  maxPortraitFov: 84,
+  maxPortraitFov: 90,
 } as const;
 
 export const GULET_DRIFT = {

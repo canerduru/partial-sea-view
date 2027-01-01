@@ -1,0 +1,17 @@
+{
+  "name": "Partial Sea View",
+  "short_name": "Partial Sea View",
+  "description": "They built a hotel in front of your sea view. Break a hole in it until you can see the whole Aegean sea.",
+  "start_url": "./",
+  "display": "fullscreen",
+  "orientation": "any",
+  "background_color": "#a9c0cc",
+  "theme_color": "#0369a1",
+  "icons": [
+    {
+      "src": "./og-image.png",
+      "sizes": "1200x630",
+      "type": "image/png"
+    }
+  ]
+}

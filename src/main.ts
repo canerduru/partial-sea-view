@@ -129,7 +129,7 @@ async function start(): Promise<void> {
   await platform.init();
   const isPortal = platform.id !== 'web';
   const input = createInputController(canvas, {
-    onPanDelta: (dx, dy) => renderer?.addLookPan(-dx * 4.2, -dy * 2.8),
+    onPanDelta: (dx, dy) => renderer?.addLookPan(-dx * 5.6, -dy * 3.6),
   });
   const sim = createSim(parseSeed(), { workersEnabled });
 

@@ -21,8 +21,8 @@ export interface InputOptions {
   onPanDelta?: (deltaNdcX: number, deltaNdcY: number) => void;
 }
 
-const TOUCH_DRAG_THRESHOLD_PX = 12;
-const TOUCH_HOLD_MS = 150;
+const TOUCH_DRAG_THRESHOLD_PX = 10;
+const TOUCH_HOLD_MS = 200;
 
 export function createInputController(
   canvas: HTMLCanvasElement,
