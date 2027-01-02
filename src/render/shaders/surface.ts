@@ -292,9 +292,12 @@ function buildSurfaceFragment(kindId: number, isMobile: boolean): string {
           // Organic peeking terracotta undertones under weathered lime plaster.
           float peek = smoothstep(0.66, 0.84, big + 0.14 * (mid - 0.5));
           plasterCol = mix(plasterCol, vec3(0.62, 0.26, 0.14), peek * 0.26);
+          float crack = smoothstep(0.955, 0.992, 1.0 - abs(psvN(wp * 3.4) - 0.5) * 2.0)
+            * smoothstep(0.52, 0.78, big);
+          plasterCol = mix(plasterCol, plasterCol * 0.72, crack * 0.45);
           plasterCol = mix(plasterCol, vec3(0.055, 0.048, 0.038), drip * 0.30 + foot * 0.20);
           diffuseColor.rgb = mix(plasterCol, diffuseColor.rgb, isTerracotta);
-          psvBumpH = mid * 1.0 + big * 0.35;
+          psvBumpH = mid * 1.0 + big * 0.35 - crack * 0.65;
           psvBumpAmp = 0.007;
           psvRoughOverride = 0.92;
         }
@@ -441,9 +444,26 @@ function buildSurfaceFragment(kindId: number, isMobile: boolean): string {
         float f = psvFbm(wp * 8.0);
         diffuseColor.rgb *= 0.80 + 0.40 * f;
       `;
-    default: // metal / painted trim
+    default: // metal / painted trim & sun-baked terracotta coping tiles
       return /* glsl */ `
-        diffuseColor.rgb *= 0.94 + 0.10 * psvFbm(vPsvWorldPos * 2.2);
+        vec3 wp = vPsvWorldPos;
+        float isTerraTile = smoothstep(0.08, 0.22, diffuseColor.r - diffuseColor.b * 1.4);
+        if (isTerraTile > 0.01) {
+          vec2 tileUv = wp.xz / 0.34;
+          vec2 tileId = floor(tileUv);
+          float tv = psvH2(tileId);
+          vec2 tf = abs(fract(tileUv) - 0.5) * 2.0;
+          float grout = smoothstep(0.88, 0.96, max(tf.x, tf.y));
+          float speck = psvN(wp * 18.0);
+          vec3 tileCol = diffuseColor.rgb * (0.86 + 0.24 * tv + 0.08 * (speck - 0.5));
+          tileCol = mix(tileCol, vec3(0.76, 0.72, 0.65), grout * 0.72);
+          diffuseColor.rgb = mix(diffuseColor.rgb, tileCol, isTerraTile);
+          psvBumpH = (speck * 0.35 - grout * 0.85) * isTerraTile;
+          psvBumpAmp = 0.004 * isTerraTile;
+          psvRoughOverride = mix(-1.0, 0.78, isTerraTile);
+        } else {
+          diffuseColor.rgb *= 0.94 + 0.10 * psvFbm(wp * 2.2);
+        }
       `;
   }
 }

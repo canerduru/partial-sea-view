@@ -261,6 +261,18 @@ After tuning pass 2 (`CELL_HP 3/5/13/18`, `CELL_SCRAP 2/3/8/10`, costs `160/380/
     - `xcodebuild` + `iPhone 17` Simulator: **`BUILD SUCCEEDED`**, visually inspected `splash-2732x2732.png`, `test-results/m5-dressed-mobile.png`, and `test-results/ios-sim-portrait.png`.
   - **Not checked yet**: real USB iPhone landscape notch/audio/Taptic Engine haptics check and Xcode signing/Archive/TestFlight upload.
 
+- **Visual & hit-juice polish (0% peephole, tiled Aegean balcony coping, hairline cracks, impact flash)**:
+  - **0% starter weak-spot peephole & recessed brick patches (`src/render/wallMesh.ts`)**: softened `DRESSED_INTACT_COLORS.bare_brick` (`#b86d4c`), switched exposed intact brick cells to recessed jagged clusters (`z - 0.035`, `depth 0.94`), and opened a crumbling gap inside the starter weak-spot ring at `0%` (`brokenCells === 0` and `seaViewPercent === 0` preserved).
+  - **Sun-baked tiled balcony coping & hairline plaster cracks (`src/render/shaders/surface.ts`, `src/sim/balance.ts`)**: added procedural terracotta tiles with limestone grout lines (`0.34 m` grid) and micro-bump for `tile` surfaces (turning the flat brown portrait bottom band into a real Mediterranean balcony ledge with `0` extra draw calls), added subtle hairline cracks to weathered plaster, and raised `portraitBaseLookY` (`1.55 → 1.85`).
+  - **Hit juice (`src/render/renderer.ts`, `src/render/particles.ts`)**: added a pooled non-shadow `PointLight` impact flash (`2.3` normal / `4.2` weak-spot or sledgehammer / `3.6` collapse, fast `exp(-26*dt)` decay), bright lime-plaster highlight chips (`22%`), and punchier chip burst/velocity within existing pool sizes.
+  - **Verified**:
+    - `npm run typecheck`: PASS (`0` errors).
+    - `npm test`: `35/35` PASS.
+    - `npm run release:all`, `npm run build:ios`, and `npx cap copy ios`: `AUDIT PASS` (`critical_gz=2.41 MiB`).
+    - `npx playwright test tests/e2e/m5-dressed.spec.ts tests/e2e/smoke.spec.ts`: `4/4` PASS (`1.4m`, `0` console errors, `[hammer-check] dist=5.1px`; desktop `0%` `105.4k/80`, `35%` `102.5k/82`, mobile `98.3k/74`).
+    - Visually inspected: `test-results/m5-dressed-0pct.png`, `test-results/m5-dressed-35pct.png`, and `test-results/m5-dressed-mobile.png`.
+  - **Not checked yet**: native iOS Simulator rebuild skipped (local Xcode removed to free disk space; `5.1 GiB` now free after Trash emptied).
+
 ## Next
 - Real-device `?perf` FPS check by Caner on Mac (`60 fps`) and phone (`30 fps`) at `http://127.0.0.1:5173/?perf`, plus A/B playtest of `http://127.0.0.1:5173/?workers=1&perf`.
 - Optional WebKit E2E check (`npm run test:e2e:webkit`) once WebKit browser binary is installed.

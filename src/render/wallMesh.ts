@@ -57,7 +57,7 @@ const GREY_CRACKED_COLORS: Record<CellMaterial, THREE.Color> = {
 // Dressed Aegean palette: warm cream plaster over terracotta hollow brick & concrete.
 const DRESSED_INTACT_COLORS: Record<CellMaterial, THREE.Color> = {
   plaster_brick: new THREE.Color('#d8ccb6'),
-  bare_brick: new THREE.Color('#b05638'),
+  bare_brick: new THREE.Color('#b86d4c'),
   patch_brick: new THREE.Color('#e6b89c'),
   concrete_slab: new THREE.Color('#b3aa9c'),
   column: new THREE.Color('#a39b8e'),
@@ -325,10 +325,21 @@ export function createWallMesh(
         cell.material === 'concrete_slab' || cell.material === 'column';
       const frontier = isFrontierCell(wall, cell);
       const isCracked = cell.stage === 'cracked';
-      const useJagged = (isCracked || frontier) && !isStructural;
-      const variantIdx = useJagged
-        ? 1 + (cell.variant % (variantCount - 1))
-        : 0;
+      const isStarterPeephole =
+        dressed &&
+        wall.brokenCells === 0 &&
+        wall.weakSpotIndex === cell.index &&
+        !isStructural;
+      const isExposedBrick =
+        dressed && cell.material === 'bare_brick' && !isStructural;
+      const useJagged =
+        (isCracked || frontier || isExposedBrick || isStarterPeephole) &&
+        !isStructural;
+      const variantIdx = isStarterPeephole
+        ? 1
+        : useJagged
+          ? 1 + (cell.variant % (variantCount - 1))
+          : 0;
 
       const mesh = variantMeshes[variantIdx]!;
       const slot = variantCursors[variantIdx]!;
@@ -337,17 +348,40 @@ export function createWallMesh(
       const baseDepth = isStructural
         ? WALL_GRID.structuralCellDepth
         : WALL_GRID.cellDepth;
-      const stageDepth = isCracked ? 0.88 : 1.0;
+      const isRecessedBrick =
+        isExposedBrick && !isStarterPeephole && !isCracked && !frontier;
+      const stageDepth = isStarterPeephole
+        ? 0.85
+        : isCracked
+          ? 0.88
+          : isRecessedBrick
+            ? 0.94
+            : 1.0;
 
       // Flush interior cells sit cleanly aligned without waffle shadow seams.
       const jx = useJagged ? cell.jitterX : 0;
       const jy = useJagged ? cell.jitterY : 0;
-      const jz = isStructural ? 0 : useJagged ? cell.jitterZ : cell.jitterZ * 0.25;
+      const jz = isStructural
+        ? 0
+        : useJagged
+          ? cell.jitterZ
+          : cell.jitterZ * 0.25;
 
+      const zOffset = isStarterPeephole
+        ? -0.05
+        : isCracked
+          ? -0.04
+          : isRecessedBrick
+            ? -0.035
+            : 0;
       tempPos.set(
-        bounds.origin.x + (cell.col + 0.5) * cellWidth + jx,
-        bounds.origin.y + (cell.row + 0.5) * cellHeight + jy,
-        planeZ + jz + (isCracked ? -0.04 : 0)
+        bounds.origin.x +
+          (cell.col + 0.5) * cellWidth +
+          (isStarterPeephole ? -0.15 * cellWidth : jx),
+        bounds.origin.y +
+          (cell.row + 0.5) * cellHeight +
+          (isStarterPeephole ? -0.14 * cellHeight : jy),
+        planeZ + jz + zOffset
       );
 
       if (useJagged) {
@@ -359,14 +393,19 @@ export function createWallMesh(
       }
       tempQuat.setFromEuler(tempEuler);
 
-      const xyScale = useJagged
-        ? isCracked
-          ? 0.98
-          : 1.04
-        : 1.012;
+      const xyScaleX = isStarterPeephole
+        ? 0.58
+        : useJagged
+          ? isCracked
+            ? 0.98
+            : isRecessedBrick
+              ? 1.02
+              : 1.04
+          : 1.012;
+      const xyScaleY = isStarterPeephole ? 0.56 : xyScaleX;
       tempScale.set(
-        cellWidth * xyScale,
-        cellHeight * xyScale,
+        cellWidth * xyScaleX,
+        cellHeight * xyScaleY,
         baseDepth * stageDepth
       );
       tempMatrix.compose(tempPos, tempQuat, tempScale);

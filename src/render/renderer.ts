@@ -597,6 +597,11 @@ export async function createSceneRenderer(
   );
   scene.add(hemi);
 
+  // Pooled non-shadow impact flash light for crisp hit juice (zero extra draw calls).
+  const impactLight = new THREE.PointLight(0xfff1cc, 0, 4.4, 2);
+  scene.add(impactLight);
+  let impactFlashIntensity = 0;
+
   const wallBounds = {
     origin: new THREE.Vector3(
       Math.min(wallOrigin.x, wallExtent.x),
@@ -983,6 +988,13 @@ export async function createSceneRenderer(
     for (const ev of events) {
       if (ev.type === 'impact') {
         const hitPos = wallMesh.getCellWorldCenter(ev.col, ev.row);
+        impactLight.position.set(
+          hitPos.x,
+          hitPos.y,
+          wallBounds.extent.z + 0.65
+        );
+        impactFlashIntensity =
+          ev.isWeakSpot || ev.toolId === 'sledgehammer' ? 4.2 : 2.3;
         particles.spawnImpact(
           hitPos,
           ev.toolId === 'sledgehammer' ? 1.5 : ev.isWeakSpot ? 1.3 : 1.0
@@ -994,6 +1006,9 @@ export async function createSceneRenderer(
         lastStrikeTool = ev.toolId;
       } else if (ev.type === 'chunk_collapsed') {
         triggerCameraKick(Math.min(0.16, 0.04 + ev.count * 0.008));
+        if (ev.count >= 3) {
+          impactFlashIntensity = Math.max(impactFlashIntensity, 3.6);
+        }
         if (ev.cells.length > 0) {
           const midCell = wall.cells[ev.cells[Math.floor(ev.cells.length / 2)]!];
           if (midCell) {
@@ -1070,6 +1085,8 @@ export async function createSceneRenderer(
     shakeMag = 0;
     shakeVelX = 0;
     shakeVelY = 0;
+    impactFlashIntensity = 0;
+    impactLight.intensity = 0;
     targetLookPanX = 0;
     currentLookPanX = 0;
     targetLookPanY = 0;
@@ -1079,6 +1096,13 @@ export async function createSceneRenderer(
   function stepPhysics(dt: number): void {
     debris.stepPhysics(dt);
     particles.step(dt);
+    if (impactFlashIntensity > 0) {
+      impactFlashIntensity *= Math.exp(-26 * dt);
+      if (impactFlashIntensity < 0.02) {
+        impactFlashIntensity = 0;
+      }
+      impactLight.intensity = impactFlashIntensity;
+    }
     if (shakeMag > 0.0005) {
       const decay = Math.exp(-18 * dt);
       shakeMag *= decay;

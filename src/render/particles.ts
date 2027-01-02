@@ -67,6 +67,7 @@ export function createParticleSystem(
 
   const chipTerra = new THREE.Color('#a85c42');
   const chipPlaster = new THREE.Color('#c8bda9');
+  const chipHighlight = new THREE.Color('#efe7d6');
 
   const zeroMat = new THREE.Matrix4().makeScale(0, 0, 0);
   const dustSlots: ParticleSlot[] = [];
@@ -152,9 +153,10 @@ export function createParticleSystem(
       );
       slot.baseScale = 0.7 + rng.next() * 1.0;
       if (dressed) {
+        const pick = rng.next();
         chipMesh.setColorAt(
           chipCursor === 0 ? chipCount - 1 : chipCursor - 1,
-          rng.next() < 0.62 ? chipTerra : chipPlaster
+          pick < 0.22 ? chipHighlight : pick < 0.68 ? chipTerra : chipPlaster
         );
         if (chipMesh.instanceColor) {
           chipMesh.instanceColor.needsUpdate = true;
@@ -165,9 +167,9 @@ export function createParticleSystem(
 
   function spawnImpact(pos: THREE.Vector3, intensity: number): void {
     const dustN = Math.max(3, Math.round((isMobile ? 4 : 7) * intensity));
-    const chipN = Math.max(4, Math.round((isMobile ? 5 : 9) * intensity));
+    const chipN = Math.max(5, Math.round((isMobile ? 6 : 11) * intensity));
     emitDust(pos, dustN, 0.28 * intensity);
-    emitChips(pos, chipN, 3.2 + intensity * 1.4);
+    emitChips(pos, chipN, 3.6 + intensity * 1.6);
   }
 
   function spawnCollapse(pos: THREE.Vector3, intensity: number): void {
