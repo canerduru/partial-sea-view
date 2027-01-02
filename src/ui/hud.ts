@@ -53,6 +53,12 @@ export interface HudController {
     workers?: WorkersState
   ): void;
   showToast(message: string, tone?: 'normal' | 'gold' | 'pop'): void;
+  showFloatingScrap(
+    screenX: number,
+    screenY: number,
+    amount: number,
+    isBonus?: boolean
+  ): void;
   dispose(): void;
 }
 
@@ -92,11 +98,13 @@ export function createHud(
   hudRoot: HTMLElement,
   initialText: Translations,
   callbacks: HudCallbacks,
-  isTouch = false
+  isTouch = false,
+  isNativeIos = false
 ): HudController {
   let text = initialText;
   let shopOpen = false;
   let settingsOpen = false;
+  let privacyOpen = false;
   let isLoading = true;
   let latestEconomy: EconomyState | null = null;
   let localeRev = 0;
@@ -247,17 +255,42 @@ export function createHud(
   privacySettingsLink.href = './privacy.html';
   privacySettingsLink.target = '_blank';
   privacySettingsLink.rel = 'noopener noreferrer';
+  if (isNativeIos) {
+    privacySettingsLink.addEventListener('click', (event) => {
+      event.preventDefault();
+      setSettingsOpen(false);
+      setPrivacyOpen(true);
+    });
+  }
 
   settingsPopover.append(shakeBtn, langBtn, statsBtn, privacySettingsLink);
   topRight.append(controlsRow, settingsPopover);
   root.appendChild(topRight);
 
+  function setPrivacyOpen(open: boolean): void {
+    privacyOpen = open;
+    privacyModal.classList.toggle('hidden', !open);
+    if (open) {
+      if (shopOpen) {
+        shopOpen = false;
+        shopDrawer.classList.add('hidden');
+        shopToggleBtn.setAttribute('aria-expanded', 'false');
+      }
+      if (settingsOpen) {
+        settingsOpen = false;
+        settingsPopover.classList.add('hidden');
+        settingsBtn.setAttribute('aria-expanded', 'false');
+      }
+    }
+  }
+
   function setSettingsOpen(open: boolean): void {
     settingsOpen = open;
     settingsPopover.classList.toggle('hidden', !open);
     settingsBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
-    if (open && shopOpen) {
-      setShopOpen(false);
+    if (open) {
+      if (shopOpen) setShopOpen(false);
+      if (privacyOpen) setPrivacyOpen(false);
     }
   }
 
@@ -265,8 +298,9 @@ export function createHud(
     shopOpen = open;
     shopDrawer.classList.toggle('hidden', !open);
     shopToggleBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
-    if (open && settingsOpen) {
-      setSettingsOpen(false);
+    if (open) {
+      if (settingsOpen) setSettingsOpen(false);
+      if (privacyOpen) setPrivacyOpen(false);
     }
   }
 
@@ -470,6 +504,27 @@ export function createHud(
 
   root.appendChild(quickShopBar);
 
+  // Floating +N scrap popups layer (zero layout shift).
+  const floatingScrapLayer = document.createElement('div');
+  floatingScrapLayer.className = 'floating-scrap-layer';
+  root.appendChild(floatingScrapLayer);
+
+  // In-app Privacy modal for native iOS WKWebView (avoids trapped target="_blank" navigation).
+  const privacyModal = document.createElement('div');
+  privacyModal.className = 'privacy-modal hidden';
+  privacyModal.setAttribute('role', 'dialog');
+  privacyModal.setAttribute('aria-modal', 'true');
+  const privacyTitleEl = document.createElement('div');
+  privacyTitleEl.className = 'privacy-modal-title';
+  const privacyBodyEl = document.createElement('div');
+  privacyBodyEl.className = 'privacy-modal-body';
+  const privacyCloseBtn = document.createElement('button');
+  privacyCloseBtn.type = 'button';
+  privacyCloseBtn.className = 'hud-button primary';
+  privacyCloseBtn.addEventListener('click', () => setPrivacyOpen(false));
+  privacyModal.append(privacyTitleEl, privacyBodyEl, privacyCloseBtn);
+  root.appendChild(privacyModal);
+
   // Postcard-styled ending card.
   const endingCard = document.createElement('div');
   endingCard.className = 'ending-card hidden';
@@ -504,6 +559,10 @@ export function createHud(
     consentNoBtn.textContent = text.consentNo;
     consentPrivacyLink.textContent = text.privacyLink;
     privacySettingsLink.textContent = text.privacyLink;
+    privacyModal.setAttribute('aria-label', text.privacyTitle);
+    privacyTitleEl.textContent = text.privacyTitle;
+    privacyBodyEl.textContent = text.privacyBody;
+    privacyCloseBtn.textContent = text.shopClose;
     endingCard.setAttribute('aria-label', text.endingChoiceTitle);
 
     for (const q of quickSlots) {
@@ -762,6 +821,7 @@ export function createHud(
   function closeOverlays(): void {
     setShopOpen(false);
     setSettingsOpen(false);
+    setPrivacyOpen(false);
   }
 
   function setLocale(next: Translations): void {
@@ -784,6 +844,31 @@ export function createHud(
       toastTimers.delete(timer);
       el.remove();
     }, 1700);
+    toastTimers.add(timer);
+  }
+
+  function showFloatingScrap(
+    screenX: number,
+    screenY: number,
+    amount: number,
+    isBonus = false
+  ): void {
+    if (amount <= 0 || root.classList.contains('is-clip-mode')) {
+      return;
+    }
+    const el = document.createElement('span');
+    el.className = isBonus ? 'floating-scrap is-bonus' : 'floating-scrap';
+    el.textContent = `+${amount}`;
+    el.style.left = `${Math.round(screenX)}px`;
+    el.style.top = `${Math.round(screenY)}px`;
+    floatingScrapLayer.appendChild(el);
+    while (floatingScrapLayer.children.length > 8) {
+      floatingScrapLayer.firstChild?.remove();
+    }
+    const timer = window.setTimeout(() => {
+      toastTimers.delete(timer);
+      el.remove();
+    }, 650);
     toastTimers.add(timer);
   }
 
@@ -980,6 +1065,7 @@ export function createHud(
     closeOverlays,
     update,
     showToast,
+    showFloatingScrap,
     dispose,
   };
 }

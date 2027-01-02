@@ -253,6 +253,15 @@ async function start(): Promise<void> {
           platform.haptic?.('heavy');
           hud.showToast(text.collapseToast(ev.count, bonus), 'pop');
         }
+      } else if (ev.type === 'scrap_gained') {
+        if (!clipMode && ev.amount > 0 && renderer) {
+          const pt = renderer.projectWallCellToScreen(ev.col, ev.row);
+          const isBonus =
+            ev.collapseBonus > 0 ||
+            ev.weakSpotBonus > 0 ||
+            ev.surpriseBonus > 0;
+          hud.showFloatingScrap(pt.x, pt.y, ev.amount, isBonus);
+        }
       } else if (ev.type === 'surprise_triggered') {
         audio.playSurprise(ev.kind);
         hud.showToast(
@@ -389,7 +398,7 @@ async function start(): Promise<void> {
       renderer?.resetVisuals(sim.state.wall);
       syncHud();
     },
-  }, platform.isMobile());
+  }, platform.isMobile(), platform.id === 'ios');
   hud.setClipMode(clipMode);
   hud.setLoading(true);
 

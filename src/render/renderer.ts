@@ -1121,6 +1121,11 @@ export async function createSceneRenderer(
     currentLookPanX = lerp(currentLookPanX, targetLookPanX, blend);
     currentLookPanY = lerp(currentLookPanY, targetLookPanY, blend);
 
+    const portraitFactor =
+      width < height
+        ? Math.min(1, (1 - width / Math.max(1, height)) / 0.55)
+        : 0;
+
     camera.position.set(
       baseCamPos.x + currentParallax.x * CAMERA_PARALLAX.maxOffsetX + sx,
       baseCamPos.y + currentParallax.y * CAMERA_PARALLAX.maxOffsetY + sy,
@@ -1128,7 +1133,10 @@ export async function createSceneRenderer(
     );
     camera.lookAt(
       baseCamTarget.x + currentLookPanX + sx * 0.6,
-      baseCamTarget.y + currentLookPanY + sy * 0.6,
+      baseCamTarget.y +
+        portraitFactor * CAMERA_PARALLAX.portraitBaseLookY +
+        currentLookPanY +
+        sy * 0.6,
       baseCamTarget.z
     );
   }

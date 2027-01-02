@@ -179,6 +179,7 @@ export const CRACK_DECALS = {
 export const CAMERA_PARALLAX = {
   maxOffsetX: 0.16,
   maxOffsetY: 0.09,
+  portraitBaseLookY: 1.55,
   touchLookMinX: -5.4,
   touchLookMaxX: 6.2,
   touchLookMinY: -2.8,

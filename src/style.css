@@ -41,6 +41,20 @@ body {
   background: #4a8fb8;
 }
 
+button,
+a {
+  -webkit-tap-highlight-color: transparent;
+}
+
+.icon-btn:active:not(:disabled),
+.quick-slot-btn:active:not(:disabled),
+.shop-toggle-btn:active:not(:disabled),
+.shop-action-btn:active:not(:disabled),
+.hud-button:active:not(:disabled),
+.popover-btn:active:not(:disabled) {
+  transform: scale(0.95);
+}
+
 button:focus-visible,
 a:focus-visible {
   outline: 3px solid var(--aegean-light);
@@ -819,13 +833,15 @@ a:focus-visible {
   text-transform: uppercase;
 }
 
-.ending-title {
+.ending-title,
+.privacy-modal-title {
   font-size: 20px;
   font-weight: 900;
   color: var(--ink);
 }
 
-.ending-body {
+.ending-body,
+.privacy-modal-body {
   font-size: 13px;
   line-height: 1.48;
   color: #334155;
@@ -1127,13 +1143,97 @@ a:focus-visible {
   }
 }
 
+/* Floating +N scrap popups */
+.floating-scrap-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 6;
+}
+
+.floating-scrap {
+  position: fixed;
+  transform: translate(-50%, -50%);
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(254, 243, 199, 0.94);
+  color: #78350f;
+  border: 1.5px solid rgba(217, 119, 6, 0.55);
+  box-shadow: 0 3px 10px rgba(26, 38, 48, 0.24);
+  font-size: 13px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+  white-space: nowrap;
+  animation: scrap-float 650ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.floating-scrap.is-bonus {
+  background: #fde68a;
+  color: #451a03;
+  border-color: #b45309;
+  font-size: 15px;
+}
+
+@keyframes scrap-float {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -20%) scale(0.8);
+  }
+  18% {
+    opacity: 1;
+    transform: translate(-50%, -60%) scale(1.08);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, calc(-50% - 38px)) scale(0.96);
+  }
+}
+
+/* Native iOS in-app privacy modal */
+.privacy-modal {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: min(90vw, 390px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 20px 22px;
+  border-radius: 16px;
+  background: var(--paper-solid);
+  color: var(--ink);
+  text-align: center;
+  border: 2px solid rgba(3, 105, 161, 0.35);
+  box-shadow: 0 14px 36px rgba(26, 38, 48, 0.34);
+  pointer-events: auto;
+  z-index: 15;
+}
+
+/* Native iOS safe-area refinements for Dynamic Island & Home Indicator */
+.is-native-ios .hud-left-stack {
+  left: max(12px, env(safe-area-inset-left));
+}
+
+.is-native-ios .hud-top-right {
+  right: max(12px, env(safe-area-inset-right));
+}
+
+.is-native-ios .quick-shop-bar {
+  bottom: max(10px, env(safe-area-inset-bottom));
+}
+
 /* Respect OS reduced-motion preference */
 @media (prefers-reduced-motion: reduce) {
   .shop-toggle-btn.has-affordable,
   .quick-slot-btn.is-affordable,
   .for-sale-card.tier-bump,
   .for-sale-price.pop,
-  .toast-item {
+  .toast-item,
+  .floating-scrap {
     animation: none !important;
   }
   .sea-view-fill,

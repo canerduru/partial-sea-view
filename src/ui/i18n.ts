@@ -37,6 +37,8 @@ export interface Translations {
   consentYes: string;
   consentNo: string;
   privacyLink: string;
+  privacyTitle: string;
+  privacyBody: string;
   statsOn: string;
   statsOff: string;
   weakSpotToast: string;
@@ -103,6 +105,9 @@ const EN: Translations = {
   consentYes: 'Yes',
   consentNo: 'No',
   privacyLink: 'Privacy',
+  privacyTitle: 'Privacy & Data',
+  privacyBody:
+    'Partial Sea View has no ads, no account login, and no cross-app tracking (no IDFA). Optional gameplay stats are anonymous and cookieless. Your settings stay only on your device.',
   statsOn: 'Stats On',
   statsOff: 'Stats Off',
   weakSpotToast: 'Weak spot!',
@@ -216,6 +221,9 @@ const TR: Translations = {
   consentYes: 'Evet',
   consentNo: 'Hayır',
   privacyLink: 'Gizlilik',
+  privacyTitle: 'Gizlilik ve Veri',
+  privacyBody:
+    'Kısmi Deniz Manzarası reklam, hesap girişi veya uygulamalar arası takip (IDFA) içermez. İsteğe bağlı oyun istatistikleri anonim ve çerezsizdir. Ayarların yalnızca cihazında saklanır.',
   statsOn: 'İst: Açık',
   statsOff: 'İst: Kapalı',
   weakSpotToast: 'Zayıf nokta!',

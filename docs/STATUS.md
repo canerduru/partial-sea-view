@@ -248,6 +248,19 @@ After tuning pass 2 (`CELL_HP 3/5/13/18`, `CELL_SCRAP 2/3/8/10`, costs `160/380/
     - Launched in `iPhone 17` Simulator and visually inspected `test-results/ios-sim-portrait.png`: true edge-to-edge fullscreen behind Dynamic Island, zero URL/status bar, crisp HUD and 5-slot dock.
   - **Not checked yet**: real USB iPhone audio/Taptic Engine haptics check and Xcode signing/Archive/TestFlight upload.
 
+- **iOS App Store design & UX polish (5 improvements)**:
+  - **Portrait framing (`src/sim/balance.ts`, `src/render/renderer.ts`)**: added `portraitBaseLookY: 1.55` scaled by `portraitFactor` (0 on landscape/desktop) so portrait view shows sunlit Aegean sky behind the `FOR SALE` card and cuts the flat bottom balcony band nearly in half.
+  - **Branded Aegean launch splash (`ios/App/App/Assets.xcassets/Splash.imageset/`)**: rendered crisp `2732×2732` opaque RGB splash (`#0ea5c6 → #0369a1 → #1a2630`, glowing rounded-square AppIcon, bold `"Partial Sea View"` title + `"EGE DENİZ MANZARASI · DEMO"`) inside the center safe zone for portrait & landscape.
+  - **In-app native iOS Privacy modal (`src/ui/i18n.ts`, `src/ui/hud.ts`, `src/style.css`, `src/main.ts`)**: prevents WKWebView `target="_blank"` navigation traps by opening a localized, closeable `.privacy-modal` on native iOS (using dedicated `.privacy-modal-title`/`.privacy-modal-body` classes).
+  - **Floating `+N` scrap popups & Apple HIG tactile polish (`src/ui/hud.ts`, `src/style.css`, `src/main.ts`)**: added projected `.floating-scrap` popups (`is-bonus` gold highlight, max 8 concurrent, reduced-motion guard), `-webkit-tap-highlight-color: transparent`, `:active` `scale(0.95)` press feedback, and `.is-native-ios` safe-area insets.
+  - **Verified**:
+    - `npm run typecheck`: PASS (`0` errors).
+    - `npm test`: `35/35` PASS.
+    - `npm run release:all` & `npm run ios:sync`: `AUDIT PASS` across `web`, `itch`, `crazygames`, and `ios` (`critical_gz=2.41 MiB`).
+    - Playwright E2E: `m3-analytics` `3/3` PASS, `m5-dressed` `2/2` PASS (`96.1k/72` mobile), `smoke` `2/2` PASS (`[hammer-check] dist=5.9px`, `0` console errors).
+    - `xcodebuild` + `iPhone 17` Simulator: **`BUILD SUCCEEDED`**, visually inspected `splash-2732x2732.png`, `test-results/m5-dressed-mobile.png`, and `test-results/ios-sim-portrait.png`.
+  - **Not checked yet**: real USB iPhone landscape notch/audio/Taptic Engine haptics check and Xcode signing/Archive/TestFlight upload.
+
 ## Next
 - Real-device `?perf` FPS check by Caner on Mac (`60 fps`) and phone (`30 fps`) at `http://127.0.0.1:5173/?perf`, plus A/B playtest of `http://127.0.0.1:5173/?workers=1&perf`.
 - Optional WebKit E2E check (`npm run test:e2e:webkit`) once WebKit browser binary is installed.
