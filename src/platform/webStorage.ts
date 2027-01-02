@@ -5,7 +5,9 @@ import type { PlatformAdapter } from './types';
  * Wraps localStorage in try/catch with an in-memory fallback so the game
  * runs cleanly even when third-party iframe storage is blocked.
  */
-export function createWebPlatformBase(id: 'web' | 'itch'): PlatformAdapter {
+export function createWebPlatformBase(
+  id: 'web' | 'itch' | 'ios'
+): PlatformAdapter {
   const memoryStorage = new Map<string, string>();
 
   function isMobile(): boolean {

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createCrazyGamesPlatform } from '../../src/platform/crazygames';
+import { createIosPlatform } from '../../src/platform/ios';
 import { createItchPlatform } from '../../src/platform/itch';
 import { createStandalonePlatform } from '../../src/platform/standalone';
 
@@ -152,5 +153,20 @@ describe('platform adapters (M6)', () => {
     expect(broken.storageGet('x')).toBe('1');
     expect(() => broken.storageRemove('x')).not.toThrow();
     expect(broken.storageGet('x')).toBeNull();
+  });
+
+  it('ios adapter works safely outside native WebView with haptics no-op and storage fallback', async () => {
+    const p = createIosPlatform();
+    await expect(p.init()).resolves.toBeUndefined();
+    expect(p.id).toBe('ios');
+    expect(p.isMobile()).toBe(true);
+    expect(() => p.haptic?.('light')).not.toThrow();
+    expect(() => p.haptic?.('medium')).not.toThrow();
+    expect(() => p.haptic?.('heavy')).not.toThrow();
+    expect(() => p.haptic?.('success')).not.toThrow();
+    p.storageSet('ios_k', 'ios_v');
+    expect(p.storageGet('ios_k')).toBe('ios_v');
+    p.storageRemove('ios_k');
+    expect(p.storageGet('ios_k')).toBeNull();
   });
 });

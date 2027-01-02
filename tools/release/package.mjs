@@ -17,6 +17,7 @@ const TARGET_OUT_DIR = {
   web: path.join(ROOT, 'dist'),
   itch: path.join(ROOT, 'dist-itch'),
   crazygames: path.join(ROOT, 'dist-crazygames'),
+  ios: path.join(ROOT, 'dist-ios'),
 };
 
 const FORBIDDEN_STRINGS = [
@@ -60,8 +61,8 @@ function buildTarget(target) {
     }
   );
 
-  // Strip host-specific _headers and dev blockout GLB from portal ZIP bundles.
-  if (target === 'itch' || target === 'crazygames') {
+  // Strip host-specific _headers and dev blockout GLB from portal/native bundles.
+  if (target === 'itch' || target === 'crazygames' || target === 'ios') {
     for (const rel of ['_headers', path.join('assets', 'blockout.glb')]) {
       fs.rmSync(path.join(outDir, rel), { force: true });
     }

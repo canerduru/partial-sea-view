@@ -35,6 +35,12 @@ body {
   color: var(--ink);
 }
 
+.is-native-ios,
+.is-native-ios body {
+  overscroll-behavior: none;
+  background: #4a8fb8;
+}
+
 button:focus-visible,
 a:focus-visible {
   outline: 3px solid var(--aegean-light);

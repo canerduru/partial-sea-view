@@ -234,6 +234,20 @@ After tuning pass 2 (`CELL_HP 3/5/13/18`, `CELL_SCRAP 2/3/8/10`, costs `160/380/
   - Tuned mobile framing & drag ergonomics: raised `maxPortraitFov` (`84 → 90`), widened `touchLookMinX/MaxX` (`-5.4..6.2`) and `touchLookMinY/MaxY` (`-2.8..2.8`) in `src/sim/balance.ts`; tuned `TOUCH_DRAG_THRESHOLD_PX` (`12 → 10`) and `TOUCH_HOLD_MS` (`150 → 200ms`) in `src/input/index.ts`; increased pan sensitivity in `src/main.ts` (`-dx * 5.6, -dy * 3.6`); widened landscape right margin (`24px → 28px`) in `src/style.css`.
   - **Verified**: `npm run typecheck` PASS, `npm test` `34/34` PASS, `npm run build:web` `AUDIT PASS` (`critical_gz=2.40 MiB`), `npx playwright test tests/e2e/m5-dressed.spec.ts tests/e2e/smoke.spec.ts` `4/4` PASS (`1.1m`, `[hammer-check] dist=7.3px`, mobile `96.1k/72`). Visually inspected `test-results/m5-dressed-mobile.png`.
 
+- **Native Capacitor 9 iOS app (`com.canerduru.partialseaview`, Swift Package Manager)**:
+  - Installed `@capacitor/core`, `@capacitor/ios`, `@capacitor/haptics`, `@capacitor/status-bar`, and `@capacitor/cli` (MIT, logged in `docs/CREDITS.md`).
+  - Added `src/platform/ios.ts` (`createIosPlatform()`: hides status bar, overlays WebView, fires Taptic Engine haptics on impacts/collapses/upgrades/worker strikes/endings; safe no-op outside native bridge), updated `src/platform/types.ts`, `src/platform/webStorage.ts`, `src/platform/index.ts`, `src/analytics/posthog.ts` (allows `capacitor://localhost`), `src/main.ts`, `src/style.css` (`.is-native-ios`), and `tests/sim/platform.test.ts`.
+  - Added `capacitor.config.ts`, `ios` build target in `tools/release/package.mjs` (`dist-ios/`, strips `_headers` and `blockout.glb`), npm scripts (`build:ios`, `ios:sync`, `ios:open`), `.gitignore` rules, and `docs/IOS.md`.
+  - Generated `ios/` via SPM (`npx cap add ios --packagemanager SPM` — avoids broken system Ruby CocoaPods), configured native `AVAudioSession` (`.playback`, `.mixWithOthers`) in `ios/App/App/AppDelegate.swift`, fullscreen/encryption keys in `ios/App/App/Info.plist`, and cropped a clean opaque `1024×1024` `AppIcon-512@2x.png` centered on the gulet hole.
+  - **Verified**:
+    - `npm run typecheck`: PASS (`0` errors).
+    - `npm test`: `35/35` PASS (includes new `ios` adapter test).
+    - `npm run release:all`: `AUDIT PASS` on `web`, `itch`, `crazygames` (`critical_gz=2.41 MiB`).
+    - `npm run ios:sync`: `AUDIT PASS [ios]` (`critical_gz=2.41 MiB`, synced in `0.078s`).
+    - Native Xcode Simulator build (`xcodebuild`, `iOS 27.3`, `CODE_SIGNING_ALLOWED=NO`): **`BUILD SUCCEEDED`** in `31s`.
+    - Launched in `iPhone 17` Simulator and visually inspected `test-results/ios-sim-portrait.png`: true edge-to-edge fullscreen behind Dynamic Island, zero URL/status bar, crisp HUD and 5-slot dock.
+  - **Not checked yet**: real USB iPhone audio/Taptic Engine haptics check and Xcode signing/Archive/TestFlight upload.
+
 ## Next
 - Real-device `?perf` FPS check by Caner on Mac (`60 fps`) and phone (`30 fps`) at `http://127.0.0.1:5173/?perf`, plus A/B playtest of `http://127.0.0.1:5173/?workers=1&perf`.
 - Optional WebKit E2E check (`npm run test:e2e:webkit`) once WebKit browser binary is installed.

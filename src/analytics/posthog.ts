@@ -89,7 +89,10 @@ export function createPostHogAnalytics(
 
   const forceTrack = params.get('force_track') === '1';
   const isLocalHost =
-    hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '0.0.0.0';
+    platform.id !== 'ios' &&
+    (hostname === 'localhost' ||
+      hostname === '127.0.0.1' ||
+      hostname === '0.0.0.0');
   const networkEnabled =
     Boolean(posthogKey && posthogKey.trim().length > 0) &&
     !internal &&

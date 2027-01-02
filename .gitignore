@@ -2,6 +2,10 @@ node_modules/
 /dist/
 /dist-itch/
 /dist-crazygames/
+/dist-ios/
+ios/App/DerivedData/
+*.xcuserdata/
+xcuserdata/
 /release/
 reference/
 .vite/

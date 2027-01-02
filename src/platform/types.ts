@@ -1,4 +1,5 @@
-export type PlatformId = 'web' | 'itch' | 'crazygames';
+export type PlatformId = 'web' | 'itch' | 'crazygames' | 'ios';
+export type HapticStyle = 'light' | 'medium' | 'heavy' | 'success';
 
 export interface PlatformAdapter {
   readonly id: PlatformId;
@@ -12,4 +13,5 @@ export interface PlatformAdapter {
   storageRemove(key: string): void;
   gameplayStart(): void;
   gameplayStop(): void;
+  haptic?(style: HapticStyle): void;
 }

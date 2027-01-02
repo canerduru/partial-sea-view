@@ -127,6 +127,9 @@ async function start(): Promise<void> {
   const clipDirector = clipMode ? createClipDirector() : null;
   const platform = createPlatform();
   await platform.init();
+  if (platform.id === 'ios') {
+    document.documentElement.classList.add('is-native-ios');
+  }
   const isPortal = platform.id !== 'web';
   const input = createInputController(canvas, {
     onPanDelta: (dx, dy) => renderer?.addLookPan(-dx * 5.6, -dy * 3.6),
@@ -236,6 +239,9 @@ async function start(): Promise<void> {
           analytics.track('first_hit', firstHitProps);
         }
         audio.playImpact(ev.toolId, ev.material, ev.isWeakSpot);
+        platform.haptic?.(
+          ev.isWeakSpot || ev.toolId === 'sledgehammer' ? 'medium' : 'light'
+        );
       } else if (ev.type === 'weak_spot_hit') {
         hud.showToast(text.weakSpotToast, 'gold');
       } else if (ev.type === 'chunk_collapsed') {
@@ -244,6 +250,7 @@ async function start(): Promise<void> {
         const bonus =
           bonusEv && bonusEv.type === 'scrap_gained' ? bonusEv.collapseBonus : 0;
         if (ev.count >= 3) {
+          platform.haptic?.('heavy');
           hud.showToast(text.collapseToast(ev.count, bonus), 'pop');
         }
       } else if (ev.type === 'surprise_triggered') {
@@ -256,6 +263,7 @@ async function start(): Promise<void> {
         );
       } else if (ev.type === 'upgrade_bought') {
         audio.playShopBuy();
+        platform.haptic?.('success');
         renderer?.setActiveTool(sim.state.economy.activeTool);
         if (!clipMode) {
           analytics.track('upgrade_bought', {
@@ -267,10 +275,12 @@ async function start(): Promise<void> {
         renderer?.setActiveTool(ev.toolId);
       } else if (ev.type === 'ending_reached') {
         platform.gameplayStop();
+        platform.haptic?.('success');
         renderer?.setEveningMode(true);
         audio.playEndingChord();
       } else if (ev.type === 'ending_chosen') {
         if (ev.choice === 'sell') {
+          platform.haptic?.('success');
           renderer?.setTeaGlassVisible(false);
           audio.playSoldChime();
         } else {
@@ -292,6 +302,7 @@ async function start(): Promise<void> {
         hud.showToast(text.workerArrivedToast, 'pop');
       } else if (ev.type === 'worker_hit') {
         audio.playHelmetTonk();
+        platform.haptic?.('heavy');
         hud.showToast(text.workerStrikeToast(ev.strike, ev.scrapLost), 'gold');
       } else if (ev.type === 'night_started') {
         hud.showToast(text.nightPatchToast(ev.patchedCount), 'pop');
